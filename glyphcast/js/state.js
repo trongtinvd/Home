@@ -1,28 +1,18 @@
 /* ---------- state ---------- */
 const NAMES=['Opponent back row','Opponent front row','My front row','My back row'];
 let uidN=1; const uid=()=>uidN++;
-let S={hand:[],queue:[],gy:[],lib:[],deck:[]}; let design=[]; let targeting=null; let fireQ=[]; let guard=0; let stackChips=[];
+let S={hand:[],queue:[],gy:[],lib:[],deck:[]}; let design=[]; let targeting=null; let stackChips=[];
 function resetBoard(){
   S.board=[0,1,2,3].map(()=>[null,null,null,null,null]);
-  S.hp={me:100,opp:100}; S.sh={me:0,opp:0}; S.armed=[]; S.over=false; S.busy=false; S.playNo=0;
+  S.hp={me:100,opp:100}; S.sh={me:0,opp:0}; S.over=false; S.busy=false; S.playNo=0;
   const u=(n,atk,hp)=>({name:n,atk,hp,max:hp,sh:0});
   S.board[1][0]=u('Goblin',3,6); S.board[1][2]=u('Training Dummy',0,12); S.board[1][3]=u('Cultist',2,6);
   S.board[0][1]=u('Imp',2,5); S.board[0][2]=u('Totem',4,8); S.board[0][4]=u('Wraith',5,7);
   S.board[2][3]=u('Squire',2,6);
-  fireQ=[];
 }
 resetBoard();
 
 const mk=(name,gl)=>({id:uid(),name,glyphs:cloneG(gl)});
-function addPresets(){
-  const PR=[
-    ['Heavy Hit',[I('heavy'),I('damage')]],
-    ['Storm Rod',[I('chain'),I('multicast',{count:2}),I('damage',{dmg:1}),I('damage',{dmg:1})]],
-    ['Time Bomb',[I('timer',{turns:2}),I('column'),I('heavy'),I('damage')]],
-    ['Siphon',[I('lifelink'),I('damage'),I('damage')]]
-  ];
-  PR.forEach(([n,g])=>{S.lib.push({name:n,glyphs:cloneG(g)}); S.hand.push(mk(n,g));});
-}
 /* ---------- sample deck (built only from the visible nodes) ---------- */
 const V=n=>I('value',{mode:'num',num:n});
 const SAMPLES=[
@@ -44,7 +34,7 @@ function drawTop(){
   if(S.busy)return false;
   if(!S.deck.length){log('Your deck is empty.','dim');return false;}
   if(S.hand.length>=12){log('Hand is full (12).','dim');return false;}
-  const c=S.deck.pop();S.hand.push(c);log('You draw '+c.name+'.','good');fire('ondraw',null);render();return true;
+  const c=S.deck.pop();S.hand.push(c);log('You draw '+c.name+'.','good');render();return true;
 }
 
 let LOG_MUTE=false;const TEST_LOG=[];

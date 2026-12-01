@@ -4,7 +4,7 @@ async function runTests(){
   speed=0;LOG_MUTE=true;
   const res=[];
   for(const t of TESTS){
-    resetBoard();S.hand=[];S.queue=[];S.gy=[];S.deck=[];S.armed=[];TEST_LOG.length=0;
+    resetBoard();S.hand=[];S.queue=[];S.gy=[];S.deck=[];TEST_LOG.length=0;
     try{await t.fn();res.push([t.name,true,'']);}
     catch(e){res.push([t.name,false,e instanceof Fail?e.message:'Crash: '+e.message]);}
     TEST_PICKS=null;

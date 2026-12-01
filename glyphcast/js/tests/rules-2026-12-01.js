@@ -7,9 +7,9 @@ test('Summon: Bullhead enters as 12/0 and dies at once',async()=>{
   ok(TEST_LOG.some(l=>/Bullhead appears \(12 power, 0 HP\)/.test(l)),'enters as 12/0');
   ok(TEST_LOG.some(l=>/Bullhead dies/.test(l)),'then dies');eq(unitsOn('mine').length,before,'not left on the board');
 });
-test('Summon with negative HP dies and fires On Death',async()=>{
-  S.armed=[];await play([I('ondeath'),I('auto'),T('enemy','player'),...MD(2),I('auto'),T('mine','empty'),...SUM('Ghost',1,-3)]);
-  ok(!unitsOn('mine').some(u=>u.name==='Ghost'),'Ghost gone');ok(TEST_LOG.some(l=>/Trigger fires/.test(l)),'On Death trigger fired');
+test('Summon with negative HP enters and dies',async()=>{
+  await play([I('auto'),T('mine','empty'),...SUM('Ghost',1,-3)]);
+  ok(TEST_LOG.some(l=>/Ghost appears/.test(l)),'Ghost entered');ok(!unitsOn('mine').some(u=>u.name==='Ghost'),'Ghost gone');
 });
 test('Magic damage rounds down',async()=>{await play([I('auto'),T('enemy','player'),...MD(4.9)]);eq(S.hp.opp,96,'4.9 → 4');
   await play([I('auto'),T('enemy','player'),...MD(0.9)]);eq(S.hp.opp,96,'0.9 → 0, no damage');});

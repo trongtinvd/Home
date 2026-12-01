@@ -70,21 +70,21 @@ function analyze(list){
       if(g.id==='manual'||g.id==='auto'){if(j===i+1)out[i].role='';pendingType=j>i+1?list[i+1].p:null;}
       if(g.id==='summon'&&pendingType&&!['empty','zone','any'].includes(pendingType.kind))
         out[i].warn.push('Its target type ('+tlbl(pendingType)+') is never an empty zone, so this Summon will always fizzle.');
-      if(['effect','util'].includes(G[g.id].c))pendingType=null;
+      if(G[g.id].c==='effect')pendingType=null;
       i=j;continue;}
     if(EXPR.has(g.id)){
       out[i].err.push(g.id==='objtype'?'Object type must sit right below a Target or Auto target node.':'Not an input of any ability above it. Move it right below the ability (or Math) that should use it.');
       let j=i+1;if(ARGS[g.id]&&g.id!=='objtype')ARGS[g.id].forEach(([w,l])=>{j=take(j,1,w,l,i);});i=j;continue;
     }
     top.push(i);
-    if(['effect','util'].includes(G[g.id].c))pendingType=null;
+    if(G[g.id].c==='effect')pendingType=null;
     i++;
   }
   // a modifier / target with no ability after it modifies nothing
   top.forEach((k,n)=>{
     const c=G[list[k].id].c;
-    if(c==='mod'||c==='target'){
-      if(!top.slice(n+1).some(m=>['effect','util'].includes(G[list[m].id].c)))
+    if(c==='target'){
+      if(!top.slice(n+1).some(m=>G[list[m].id].c==='effect'))
         out[k].err.push('Nothing to modify: put an ability (like Summon or Magic damage) after it.');
     }
   });
@@ -96,7 +96,7 @@ function cardErrors(list){
   if(!list.every(g=>G[g.id]))return ['The card uses a node that no longer exists.'];
   const an=analyze(list),e=[];
   an.forEach((a,i)=>a.err.forEach(t=>e.push(G[list[i].id].n+' (#'+(i+1)+'): '+t)));
-  if(!list.some(g=>['effect','util'].includes(G[g.id].c)))e.push('The card has no ability (Summon, Magic damage...).');
+  if(!list.some(g=>G[g.id].c==='effect'))e.push('The card has no ability (Summon, Magic damage...).');
   return e;
 }
 function dropChain(e,idx){
@@ -109,7 +109,7 @@ function dropChain(e,idx){
 (function buildPalette(){
   const Pl=$('#palette');
   CATS.forEach(([k,label])=>{
-    const list=Object.values(G).filter(g=>g.c===k&&!g.hidden);
+    const list=Object.values(G).filter(g=>g.c===k);
     if(!list.length)return;
     const h=el('div','cat',label.replace(/\s*\(.*\)$/,''));h.style.color='var(--'+k+')';Pl.appendChild(h);
     const grid=el('div','grid');Pl.appendChild(grid);

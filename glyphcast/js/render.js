@@ -67,15 +67,5 @@ function render(){
   [...S.gy].reverse().forEach(c=>GY.appendChild(el('div','',c.name)));
   $('#gyCount').textContent='('+S.gy.length+')';
   $('#playBtn').disabled=S.busy||S.over||!S.queue.length;
-  renderArmed();
 }
 S.max={me:100,opp:100};
-function renderArmed(){
-  const A=$('#armed');A.innerHTML='';
-  if(!S.armed.length){A.appendChild(el('div','muted','None'));return;}
-  S.armed.forEach(a=>{
-    const nm={onhit:'On Hit',ondeath:'On Death',timer:'Timer ('+a.n+' left)',ondraw:'On Draw'}[a.type];
-    A.appendChild(el('div','',nm+' → '+a.unit.map(lbl).join(' + ')+'  (from '+a.src+')'));
-  });
-}
-

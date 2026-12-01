@@ -28,12 +28,6 @@ async function chooseTarget(name,f,random){
     log('That is not a valid '+tlbl(f)+'.','dim');
   }
 }
-function randomTarget(){
-  const pool=[];
-  for(let r=0;r<2;r++)for(let c=0;c<5;c++)if(S.board[r][c])pool.push({cell:[r,c]});
-  pool.push({face:'opp'});
-  return pool[Math.floor(Math.random()*pool.length)];
-}
 function setStack(card,msg){
   $('#stackName').textContent=card?card.name:'Idle';
   const w=$('#stackChips');w.innerHTML='';stackChips=[];
@@ -43,19 +37,5 @@ function setStack(card,msg){
 const hi=i=>stackChips.forEach((c,k)=>c.classList.toggle('on',k===i));
 
 /* ---------- board helpers ---------- */
-function neighbors([r,c]){
-  return [[r-1,c],[r+1,c],[r,c-1],[r,c+1]].filter(([a,b])=>a>=0&&a<4&&b>=0&&b<5);
-}
-function expand(anchor,st){
-  if(anchor.face)return [anchor];
-  const [r,c]=anchor.cell;const set=new Map();const add=(a,b)=>set.set(a+','+b,[a,b]);
-  add(r,c);
-  const side=r<2?[0,1]:[2,3];
-  if(st.area==='column')side.forEach(rr=>add(rr,c));
-  if(st.area==='row')for(let cc=0;cc<5;cc++)add(r,cc);
-  if(st.pierce)for(let rr=0;rr<4;rr++)add(rr,c);
-  if(st.adj)neighbors([r,c]).forEach(([a,b])=>add(a,b));
-  return [...set.values()].map(cell=>({cell}));
-}
 const flashCell=([r,c])=>{const cells=document.querySelectorAll('#board .cell');const e=cells[r*5+c];if(e){e.classList.remove('flash');void e.offsetWidth;e.classList.add('flash');}};
 

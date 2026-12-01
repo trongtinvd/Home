@@ -1,0 +1,118 @@
+[gd_scene format=3 uid="uid://4vc78tlrvfsy"]
+
+[ext_resource type="Script" uid="uid://uowginxn7dxv" path="res://scripts/ui/cell.gd" id="1_cell"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_cell"]
+content_margin_left = 5.0
+content_margin_top = 5.0
+content_margin_right = 5.0
+content_margin_bottom = 5.0
+bg_color = Color(0.063, 0.071, 0.09, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227, 0.251, 0.302, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_unit"]
+content_margin_left = 6.0
+content_margin_top = 5.0
+content_margin_right = 6.0
+content_margin_bottom = 5.0
+bg_color = Color(0.153, 0.169, 0.208, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227, 0.251, 0.302, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hpbg"]
+bg_color = Color(0.047, 0.051, 0.063, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hpfill"]
+bg_color = Color(0.898, 0.325, 0.294, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[node name="Cell" type="PanelContainer" unique_id=1370326936]
+custom_minimum_size = Vector2(0, 104)
+size_flags_horizontal = 3
+mouse_default_cursor_shape = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_cell")
+script = ExtResource("1_cell")
+
+[node name="Unit" type="PanelContainer" parent="." unique_id=511517658]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_unit")
+
+[node name="VBox" type="VBoxContainer" parent="Unit" unique_id=1444881376]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 4
+
+[node name="UnitName" type="Label" parent="Unit/VBox" unique_id=1360613569]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Unit"
+text_overrun_behavior = 3
+
+[node name="Spacer" type="Control" parent="Unit/VBox" unique_id=65768943]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="HpBar" type="ProgressBar" parent="Unit/VBox" unique_id=852797000]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 6)
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/background = SubResource("StyleBoxFlat_hpbg")
+theme_override_styles/fill = SubResource("StyleBoxFlat_hpfill")
+value = 100.0
+show_percentage = false
+
+[node name="Stats" type="HBoxContainer" parent="Unit/VBox" unique_id=1758170171]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Power" type="Label" parent="Unit/VBox/Stats" unique_id=1215138435]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.941, 0.702, 0.353, 1)
+theme_override_font_sizes/font_size = 13
+text = "⚔ 0"
+
+[node name="Shield" type="Label" parent="Unit/VBox/Stats" unique_id=2091451431]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
+theme_override_font_sizes/font_size = 12
+horizontal_alignment = 1
+
+[node name="Hp" type="Label" parent="Unit/VBox/Stats" unique_id=734290306]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.557, 0.525, 1)
+theme_override_font_sizes/font_size = 13
+text = "♥ 0"
+horizontal_alignment = 2

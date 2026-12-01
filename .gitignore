@@ -1,0 +1,60 @@
+# ---------------------------------------------------------------
+# Godot 4 (game-godot/)
+# ---------------------------------------------------------------
+# Editor cache, imported assets, shader cache — regenerated on open
+.godot/
+# Mono / C# build output (if C# is ever added)
+.mono/
+data_*/
+mono_crash.*.json
+# Exported builds and Android build template
+/export/
+/builds/
+android/
+*.apk
+*.aab
+*.pck
+*.exe
+*.x86_64
+*.dmg
+# Keep export presets local (they can contain keystore paths/passwords)
+export_credentials.cfg
+
+# ---------------------------------------------------------------
+# Web prototype (Game/)
+# ---------------------------------------------------------------
+node_modules/
+npm-debug.log*
+.cache/
+dist/
+
+# ---------------------------------------------------------------
+# Claude scratch output (test screenshots)
+# ---------------------------------------------------------------
+Claude outputs/
+
+# ---------------------------------------------------------------
+# Editors / IDEs
+# ---------------------------------------------------------------
+.vscode/
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.swp
+*~
+
+# ---------------------------------------------------------------
+# OS junk
+# ---------------------------------------------------------------
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# ---------------------------------------------------------------
+# Blender / art temp files
+# ---------------------------------------------------------------
+*.blend1
+*.blend2
+*.tmp

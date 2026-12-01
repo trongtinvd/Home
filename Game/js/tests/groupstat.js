@@ -29,3 +29,12 @@ test('Export lists every node and round-trips the JSON',async()=>{
   ok(/Target ← Opponent/.test(t),'shows the target as an input');
   const j=JSON.parse(t.match(/JSON: (.*)/)[1]);eq(j.glyphs.length,3,'3 nodes in JSON');eq(cardErrors(j.glyphs).join(''),'','JSON card is legal');
 });
+test('JSON export file round-trips through import parsing',async()=>{
+  const c={name:'Backstab',glyphs:SAMPLES.find(([n])=>n==='Backstab')[1]};
+  const j=cardsToJson([c]);
+  const r=parseCards(j);eq(r.cards.length,1,'1 card');eq(r.cards[0].name,'Backstab','name');eq(r.cards[0].glyphs.length,3,'3 nodes');
+  eq(cardErrors(r.cards[0].glyphs).join(''),'','imported card is legal');
+  eq(parseCards(JSON.stringify(c)).cards.length,1,'bare single card accepted');
+  eq(parseCards(JSON.stringify([c,{name:'x',glyphs:[{id:'nope',p:{}}]}])).skipped,1,'unknown node skipped');
+  ok(!!parseCards('{oops').error,'bad JSON reported');
+});

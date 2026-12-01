@@ -30,18 +30,13 @@ function readStat(t,stat){
   const u=S.board[t.cell[0]][t.cell[1]];if(!u)return 0;
   return {hp:u.hp,maxhp:u.max,shield:u.sh,power:u.atk||0}[stat]||0;
 }
-async function evalValue(v,anchor){
+async function evalValue(v){
   if(!v)return 0;
   const p=v.p;const count=rows=>{let n=0;rows.forEach(r=>S.board[r].forEach(u=>{if(u)n++;}));return n;};
   let out=0;
   switch(p.mode){
     case 'num':out=+p.num||0;break;
-    case 'pick':{
-      const t=await pickTarget('Value: click a creature or player bar to read its '+VSTAT[p.stat]);
-      out=readStat(t,p.stat);break;}
-    case 'target':out=readStat(anchor,p.stat);break;
-    case 'me':out=readStat({face:'me'},p.stat);break;
-    case 'opp':out=readStat({face:'opp'},p.stat);break;
+    case 'stat':out=readStat(await evalTgt((v.args||[])[0],'Value ('+VSTAT[p.stat]+')'),p.stat);break;
     case 'hand':out=S.hand.length;break;
     case 'gy':out=S.gy.length;break;
     case 'mine':out=count([2,3]);break;

@@ -45,64 +45,45 @@ function renderDesign(){
   $('#designErr').textContent=errs.length?'✖ This card is illegal ('+errs.length+' problem'+(errs.length>1?'s':'')+'). Fix the red notes above to add it to your hand or deck.':'';
   $('#addHand').disabled=$('#addDeck').disabled=!design.length||errs.length>0;
 }
-/* Works out which nodes feed which ability, for indentation and warnings in the designer. */
-/* Static check of a card. Each node gets: depth, role, warn[] (allowed but suspicious), err[] (illegal: card can't be built or played). */
+/* Static check of a card. Each node gets: depth, role, warn[] (allowed but suspicious), err[] (illegal: card can't be built or played).
+   A card is a list of abilities; each node's inputs are the nodes right below it, in order (like function arguments). */
 function analyze(list){
   const out=list.map(()=>({depth:0,role:'',warn:[],err:[]}));
-  const summonWarn=(k,t)=>{if(list[k].id==='summon'&&t&&!['empty','zone','any'].includes(t.kind))
-    out[k].warn.push('Its target type ('+tlbl(t)+') is never an empty zone, so this Summon will always fizzle.');};
-  /* inputs of an ability node k; a Then passes the target type above it on to its first ability */
-  const takeArgs=(k,depth,inherit)=>{let j=k+1;
-    ARGS[list[k].id].forEach(([w,l],n)=>{j=w==='eff'?takeEff(j,depth,l,k,n===0?inherit:null):take(j,depth,w,l,k);});return j;};
-  /* an ability slot of Then: optional Target nodes, then one ability */
-  const takeEff=(i,depth,label,owner,inherit)=>{
-    let j=i,t=inherit;
-    while(j<list.length&&TGT.has(list[j].id)){
-      const k=j;out[k].depth=depth;out[k].role='→ '+label;j=takeArgs(k,depth+1);t=j>k+1?list[k+1].p:null;}
-    if(j<list.length&&G[list[j].id]&&G[list[j].id].c==='effect'){
-      const k=j;out[k].depth=depth;out[k].role='→ '+label;summonWarn(k,t);return takeArgs(k,depth+1,t);}
-    out[owner].err.push('Missing ability "'+label+'": add Summon, Magic damage or Then right below'+(j>i?' the Target node.':' (Target nodes may go in front of it).'));
+  if(list.some(g=>!G[g.id]))return out;
+  const WANT={str:'String or Value',num:'Value, Math, Group stat or Round',eff:'Summon, Magic damage or Then'};
+  const takeArgs=(k,depth)=>{
+    let j=k+1;const g=list[k];
+    if((g.id==='value'||g.id==='string')&&!P[g.id][0][4].some(([v])=>v===g.p.mode))out[k].err.push('Uses a source that no longer exists. Pick a new Source.');
+    argsOf(g).forEach(([w,l],n)=>{
+      const at=j;j=take(j,depth,w,l,k);
+      if(g.id==='summon'&&n===0&&j>at)summonWarn(k,at);
+    });
     return j;
   };
   const take=(i,depth,want,label,owner)=>{
-    if(want==='eff')return takeEff(i,depth,label,owner,null);
     if(i>=list.length||!fits(want,list[i].id)){
-      if(want!=='type')out[owner].err.push('Missing input "'+label+'": add a '+(want==='str'?'String':'Value or Math')+' node right below.');
+      if(want==='tgt')out[owner].warn.push('No "'+label+'" target: put Target, Auto target, Me, Opponent or Copy target right below. Without one it always fails.');
+      else if(want!=='type')out[owner].err.push('Missing input "'+label+'": add '+(want==='eff'?'an ability (':'a ')+WANT[want]+(want==='eff'?')':' node')+' right below.');
       return i;}
     out[i].depth=depth;out[i].role='→ '+label;
-    const g=list[i];
-    if(want==='num'&&g.id==='string')out[i].err.push('A String is text and never gives a number. Use a Value, Math, Group stat or Round node here.');
-    let j=i+1;
-    if(ARGS[g.id])ARGS[g.id].forEach(([w,l])=>{j=take(j,depth+1,w,l,i);});
-    return j;
+    if(want==='num'&&list[i].id==='string')out[i].err.push('A String is text and never gives a number. Use a Value, Math, Group stat or Round node here.');
+    return takeArgs(i,depth+1);
   };
-  const top=[];let pendingType=null;
+  /* Summon's Zone must be able to be an empty zone */
+  const summonWarn=(k,z)=>{
+    const t=list[z],ty=list[z+1];
+    if(t.id==='tme'||t.id==='topp')out[k].warn.push('Its Zone is a player, never an empty zone: this Summon will always fail.');
+    else if((t.id==='manual'||t.id==='auto')&&ty&&ty.id==='objtype'&&!['empty','zone','any'].includes(ty.p.kind))
+      out[k].warn.push('Its Zone type ('+tlbl(ty.p)+') is never an empty zone: this Summon will always fail.');
+  };
   let i=0;
   while(i<list.length){
     const g=list[i];
-    if(ARGS[g.id]&&!EXPR.has(g.id)){
-      top.push(i);
-      const j=takeArgs(i,1,pendingType);
-      if(g.id==='manual'||g.id==='auto'){if(j===i+1)out[i].role='';pendingType=j>i+1?list[i+1].p:null;}
-      summonWarn(i,pendingType);
-      if(G[g.id].c==='effect')pendingType=null;
-      i=j;continue;}
-    if(EXPR.has(g.id)){
-      out[i].err.push(g.id==='objtype'?'Object type must sit right below a Target or Auto target node.':'Not an input of any ability above it. Move it right below the ability (or Math) that should use it.');
-      let j=i+1;if(ARGS[g.id]&&g.id!=='objtype')ARGS[g.id].forEach(([w,l])=>{j=take(j,1,w,l,i);});i=j;continue;
-    }
-    top.push(i);
-    if(G[g.id].c==='effect')pendingType=null;
-    i++;
+    if(G[g.id].c!=='effect')out[i].err.push(g.id==='objtype'?'Object type must sit right below a Target or Auto target node.':'Not an input of any ability. Move it right below the ability (or node) that should use it.');
+    i=takeArgs(i,1);
   }
-  // a modifier / target with no ability after it modifies nothing
-  top.forEach((k,n)=>{
-    const c=G[list[k].id].c;
-    if(c==='target'){
-      if(!top.slice(n+1).some(m=>G[list[m].id].c==='effect'))
-        out[k].err.push('Nothing to modify: put an ability (like Summon or Magic damage) after it.');
-    }
-  });
+  // Copy target needs a target picked before it on the card
+  list.forEach((g,k)=>{if(g.id==='copyt'&&!list.slice(0,k).some(x=>TGT.has(x.id)&&x.id!=='copyt'))out[k].warn.push('No target is picked before it on this card, so it copies nothing.');});
   return out;
 }
 /* All blocking problems of a card, as text. Empty array = legal. */

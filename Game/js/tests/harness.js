@@ -14,6 +14,10 @@ async function play(glyphs,picks=[]){
 }
 const legal=gl=>cardErrors(gl).length===0;
 const T=(side,kind)=>I('objtype',{side,kind});
-const SUM=(name='X',pw=1,hp=1)=>[I('summon'),I('string',{text:name}),V(pw),V(hp)];
-const MD=n=>[I('magicdmg'),V(n)];
+const AUTO=(side,kind)=>[I('auto'),T(side,kind)];
+const PICK=(side,kind)=>side?[I('manual'),T(side,kind)]:[I('manual')];
+const OPP=[I('topp')];
+/* Summon(Zone, Name, Power, HP) and Magic damage(Target, Damage); the target defaults to a random empty zone of mine / the opponent */
+const SUM=(name='X',pw=1,hp=1,zone=AUTO('mine','empty'))=>[I('summon'),...zone,I('string',{text:name}),V(pw),V(hp)];
+const MD=(n,tgt=OPP)=>[I('magicdmg'),...tgt,V(n)];
 

@@ -49,10 +49,11 @@ async function magicDamage(inst,st){
   const f=st.filter||{side:'any',kind:'any'}; // no Object type: anything can be targeted (it may fizzle)
   const anchor=await chooseTarget(g.n,f,st.random);
   if(!anchor){log(g.n+': no target.','dim');return 0;}
-  if(anchor.cell&&!S.board[anchor.cell[0]][anchor.cell[1]])log(g.n+' hits an empty zone and fizzles.','dim');
+  if(anchor.cell&&!S.board[anchor.cell[0]][anchor.cell[1]]){log(g.n+' hits an empty zone and fizzles.','dim');return 0;}
   const a=(inst.args||[])[0];if(!a)log('Magic damage has no value input: 0 damage.','dim');
   const val=Math.max(0,await evalExpr(a,'num',anchor,0));
-  return (await damage(anchor,val))>0?1:0; // succeeds only if it actually dealt damage
+  await damage(anchor,val);
+  return 1; // it got to the damage part: success, even for 0 damage
 }
 /* One ability slot of Then: its own Target nodes, then the ability. st = target state passed in from above. */
 async function runBlock(b,st,top){

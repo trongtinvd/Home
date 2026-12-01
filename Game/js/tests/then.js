@@ -27,8 +27,11 @@ test('Then: first fails, so the second is skipped',async()=>{
 test('Then: a skipped Target prompt counts as a fail',async()=>{
   await play([THEN,I('manual'),...MD(3),...OPP,...MD(4)],[null]);eq(S.hp.opp,100,'second never ran');
 });
-test('Then: 0 damage counts as a fail',async()=>{
-  await play([THEN,...OPP,...MD(0),...OPP,...MD(4)]);eq(S.hp.opp,100,'second never ran');
+test('Then: 0 damage still counts as a success',async()=>{
+  await play([THEN,...OPP,...MD(0),...OPP,...MD(4)]);eq(S.hp.opp,96,'second ran');
+});
+test('Then: negative damage still counts as a success',async()=>{
+  await play([THEN,...OPP,...MD(-5),...OPP,...MD(4)]);eq(S.hp.opp,96,'second ran');
 });
 test('Then: a summon that dies at once still counts as a success',async()=>{
   await play([THEN,I('auto'),T('mine','empty'),...SUM('Ghost',1,0),...OPP,...MD(4)]);eq(S.hp.opp,96,'second ran');

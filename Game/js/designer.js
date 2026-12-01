@@ -49,7 +49,23 @@ function renderDesign(){
 /* Static check of a card. Each node gets: depth, role, warn[] (allowed but suspicious), err[] (illegal: card can't be built or played). */
 function analyze(list){
   const out=list.map(()=>({depth:0,role:'',warn:[],err:[]}));
+  const summonWarn=(k,t)=>{if(list[k].id==='summon'&&t&&!['empty','zone','any'].includes(t.kind))
+    out[k].warn.push('Its target type ('+tlbl(t)+') is never an empty zone, so this Summon will always fizzle.');};
+  /* inputs of an ability node k; a Then passes the target type above it on to its first ability */
+  const takeArgs=(k,depth,inherit)=>{let j=k+1;
+    ARGS[list[k].id].forEach(([w,l],n)=>{j=w==='eff'?takeEff(j,depth,l,k,n===0?inherit:null):take(j,depth,w,l,k);});return j;};
+  /* an ability slot of Then: optional Target nodes, then one ability */
+  const takeEff=(i,depth,label,owner,inherit)=>{
+    let j=i,t=inherit;
+    while(j<list.length&&TGT.has(list[j].id)){
+      const k=j;out[k].depth=depth;out[k].role='→ '+label;j=takeArgs(k,depth+1);t=j>k+1?list[k+1].p:null;}
+    if(j<list.length&&G[list[j].id]&&G[list[j].id].c==='effect'){
+      const k=j;out[k].depth=depth;out[k].role='→ '+label;summonWarn(k,t);return takeArgs(k,depth+1,t);}
+    out[owner].err.push('Missing ability "'+label+'": add Summon, Magic damage or Then right below'+(j>i?' the Target node.':' (Target nodes may go in front of it).'));
+    return j;
+  };
   const take=(i,depth,want,label,owner)=>{
+    if(want==='eff')return takeEff(i,depth,label,owner,null);
     if(i>=list.length||!fits(want,list[i].id)){
       if(want!=='type')out[owner].err.push('Missing input "'+label+'": add a '+(want==='str'?'String':'Value or Math')+' node right below.');
       return i;}
@@ -66,10 +82,9 @@ function analyze(list){
     const g=list[i];
     if(ARGS[g.id]&&!EXPR.has(g.id)){
       top.push(i);
-      let j=i+1;ARGS[g.id].forEach(([w,l])=>{j=take(j,1,w,l,i);});
+      const j=takeArgs(i,1,pendingType);
       if(g.id==='manual'||g.id==='auto'){if(j===i+1)out[i].role='';pendingType=j>i+1?list[i+1].p:null;}
-      if(g.id==='summon'&&pendingType&&!['empty','zone','any'].includes(pendingType.kind))
-        out[i].warn.push('Its target type ('+tlbl(pendingType)+') is never an empty zone, so this Summon will always fizzle.');
+      summonWarn(i,pendingType);
       if(G[g.id].c==='effect')pendingType=null;
       i=j;continue;}
     if(EXPR.has(g.id)){
@@ -96,7 +111,7 @@ function cardErrors(list){
   if(!list.every(g=>G[g.id]))return ['The card uses a node that no longer exists.'];
   const an=analyze(list),e=[];
   an.forEach((a,i)=>a.err.forEach(t=>e.push(G[list[i].id].n+' (#'+(i+1)+'): '+t)));
-  if(!list.some(g=>G[g.id].c==='effect'))e.push('The card has no ability (Summon, Magic damage...).');
+  if(!list.some(g=>G[g.id].c==='effect'))e.push('The card has no ability (Summon, Magic damage, Then...).');
   return e;
 }
 function dropChain(e,idx){

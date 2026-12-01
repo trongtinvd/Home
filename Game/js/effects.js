@@ -26,11 +26,11 @@ async function summon(inst,st){
   const p=inst.p;
   let f={side:'mine',kind:'empty'};
   if(st.filter){
-    if(!['empty','zone','any'].includes(st.filter.kind)){log('Summon fizzles: '+(/^[aeiou]/.test(tlbl(st.filter))?'an ':'a ')+tlbl(st.filter)+' is not an empty zone.','dim');return;}
+    if(!['empty','zone','any'].includes(st.filter.kind)){log('Summon fizzles: '+(/^[aeiou]/.test(tlbl(st.filter))?'an ':'a ')+tlbl(st.filter)+' is not an empty zone.','dim');return 0;}
     f={side:st.filter.side,kind:'empty'};
   }
   const t=await chooseTarget('Summon',f,st.random);
-  if(!t){log('Summon skipped.','dim');return;}
+  if(!t){log('Summon skipped.','dim');return 0;}
   const pos=t.cell;
   const A=inst.args||[], here={cell:pos};
   // older saved cards kept name/power/hp on the node itself; use those when there is no input node
@@ -42,20 +42,42 @@ async function summon(inst,st){
   // 0 or less HP: it enters, then dies right away
   if(hp<=0){await sleep(speed/2);S.board[pos[0]][pos[1]]=null;log((nm||'(nameless creature)')+' dies.','hit');render();}
   await sleep(speed/2);
+  return 1; // the creature was summoned (even if it died at once)
 }
 async function magicDamage(inst,st){
   const g=G[inst.id];
   const f=st.filter||{side:'any',kind:'any'}; // no Object type: anything can be targeted (it may fizzle)
   const anchor=await chooseTarget(g.n,f,st.random);
-  if(!anchor){log(g.n+': no target.','dim');return;}
+  if(!anchor){log(g.n+': no target.','dim');return 0;}
   if(anchor.cell&&!S.board[anchor.cell[0]][anchor.cell[1]])log(g.n+' hits an empty zone and fizzles.','dim');
   const a=(inst.args||[])[0];if(!a)log('Magic damage has no value input: 0 damage.','dim');
   const val=Math.max(0,await evalExpr(a,'num',anchor,0));
-  await damage(anchor,val);
+  return (await damage(anchor,val))>0?1:0; // succeeds only if it actually dealt damage
 }
-async function execute(inst,st){
-  if(inst.id==='summon')return summon(inst,st);
-  if(inst.id==='magicdmg')return magicDamage(inst,st);
+/* One ability slot of Then: its own Target nodes, then the ability. st = target state passed in from above. */
+async function runBlock(b,st,top){
+  if(!b||!b.eff){log('Then: an ability is missing.','dim');return 0;}
+  st={...st};
+  b.mods.forEach(m=>applyTarget(st,m));
+  if(top)hi(b.eff._i);
+  return await execute(b.eff,st);
+}
+async function thenNode(inst,st,top){
+  const [a,b]=inst.args||[];
+  const r1=await runBlock(a,st,top);
+  if(S.over)return r1;
+  if(!r1){log('Then: the first ability failed, so the second is skipped.','dim');return 0;}
+  const r2=await runBlock(b,freshSt(),top);
+  log('Then: '+(r2?'both abilities succeeded.':'the second ability failed.'),'dim');
+  return r2?1:0;
+}
+/* Every ability returns 1 (success or partial success) or 0 (failed). */
+async function execute(inst,st,top){
+  let r=0;
+  if(inst.id==='summon')r=await summon(inst,st);
+  else if(inst.id==='magicdmg')r=await magicDamage(inst,st);
+  else if(inst.id==='then')r=await thenNode(inst,st,top);
+  return r?1:0;
 }
 const freshSt=()=>({filter:null,random:false});
 function applyTarget(st,inst){
@@ -71,6 +93,6 @@ async function runGlyphs(list,opts={}){
     await sleep(speed);
     if(g.c==='target'){if(inst.id==='objtype')log('Object type with no Target above it does nothing.','dim');else applyTarget(st,inst);}
     else if(g.c==='value')log(g.n+' node with nothing above it to feed does nothing.','dim');
-    else if(g.c==='effect'){await execute(inst,st);st=freshSt();}
+    else if(g.c==='effect'){await execute(inst,st,opts.top);st=freshSt();}
   }
 }

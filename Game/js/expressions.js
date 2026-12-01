@@ -51,11 +51,18 @@ async function evalExpr(e,want,anchor,fallback){
 /* Fold input nodes into the ability that reads them: ability.args = [expression trees]. */
 function pairValues(list){
   const out=[];let i=0;
+  const node=()=>{const n={...list[i]};if(n._i==null)n._i=i;i++;if(ARGS[n.id]&&!n.args)n.args=ARGS[n.id].map(([w])=>parse(w));return n;};
+  /* an ability slot (Then): any Target nodes in front of it, then the ability itself */
+  const parseEff=()=>{
+    const mods=[];
+    while(i<list.length&&TGT.has(list[i].id))mods.push(node());
+    const eff=i<list.length&&G[list[i].id]&&G[list[i].id].c==='effect'?node():null;
+    return mods.length||eff?{blk:true,mods,eff}:null;
+  };
   const parse=(want)=>{
+    if(want==='eff')return parseEff();
     if(i>=list.length||!fits(want,list[i].id))return null;
-    const n={...list[i]};i++;
-    if(ARGS[n.id]&&!n.args)n.args=ARGS[n.id].map(([w])=>parse(w));
-    return n;
+    return node();
   };
   while(i<list.length){
     const g={...list[i]};if(g._i==null)g._i=i;i++;

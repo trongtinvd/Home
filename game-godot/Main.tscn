@@ -12,15 +12,15 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_main")
 
-[node name="Background" type="ColorRect" parent="." unique_id=1079234733]
+[node name="Background" type="Panel" parent="." unique_id=1079234733]
 layout_mode = 1
+theme_type_variation = &"AppBackground"
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(0.078, 0.086, 0.106, 1)
 
 [node name="Root" type="VBoxContainer" parent="." unique_id=1106626131]
 layout_mode = 1
@@ -33,10 +33,7 @@ theme_override_constants/separation = 0
 
 [node name="TopMargin" type="MarginContainer" parent="Root" unique_id=82701986]
 layout_mode = 2
-theme_override_constants/margin_left = 18
-theme_override_constants/margin_top = 12
-theme_override_constants/margin_right = 18
-theme_override_constants/margin_bottom = 12
+theme_type_variation = &"TopBarMargin"
 
 [node name="TopBar" type="HBoxContainer" parent="Root/TopMargin" unique_id=727155726]
 layout_mode = 2
@@ -44,48 +41,45 @@ theme_override_constants/separation = 14
 
 [node name="Title" type="Label" parent="Root/TopMargin/TopBar" unique_id=522541462]
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
-text = "Glyphcast sandbox"
+theme_type_variation = &"TitleLabel"
+text = "APP_TITLE"
 
 [node name="Hint" type="Label" parent="Root/TopMargin/TopBar" unique_id=1598209896]
 layout_mode = 2
+theme_type_variation = &"DimLabel"
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-text = "Every glyph value is editable. Design a card, add it to your hand, drag it to the spell zone, press Play."
+text = "APP_HINT"
 text_overrun_behavior = 3
 
 [node name="SpeedLabel" type="Label" parent="Root/TopMargin/TopBar" unique_id=2017755758]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-text = "Speed"
+theme_type_variation = &"DimLabel"
+text = "SPEED"
 
 [node name="SpeedSelect" type="OptionButton" parent="Root/TopMargin/TopBar" unique_id=1550295705]
 unique_name_in_owner = true
 layout_mode = 2
 selected = 1
 item_count = 3
-popup/item_0/text = "Fast"
+popup/item_0/text = "SPEED_FAST"
 popup/item_0/id = 0
-popup/item_1/text = "Normal"
+popup/item_1/text = "SPEED_NORMAL"
 popup/item_1/id = 1
-popup/item_2/text = "Slow"
+popup/item_2/text = "SPEED_SLOW"
 popup/item_2/id = 2
 
 [node name="ResetButton" type="Button" parent="Root/TopMargin/TopBar" unique_id=584354192]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Reset board"
+text = "BTN_RESET_BOARD"
 
 [node name="TopSeparator" type="HSeparator" parent="Root" unique_id=1948637428]
 layout_mode = 2
 
 [node name="AppMargin" type="MarginContainer" parent="Root" unique_id=483948416]
 layout_mode = 2
+theme_type_variation = &"PageMargin"
 size_flags_vertical = 3
-theme_override_constants/margin_left = 18
-theme_override_constants/margin_top = 16
-theme_override_constants/margin_right = 18
-theme_override_constants/margin_bottom = 16
 
 [node name="App" type="HBoxContainer" parent="Root/AppMargin" unique_id=1211466441]
 layout_mode = 2
@@ -103,10 +97,7 @@ layout_mode = 2
 
 [node name="Margin" type="MarginContainer" parent="Root/AppMargin/App/Left/StackPanel" unique_id=441460458]
 layout_mode = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 10
+theme_type_variation = &"PanelMargin"
 
 [node name="VBox" type="VBoxContainer" parent="Root/AppMargin/App/Left/StackPanel/Margin" unique_id=974191768]
 layout_mode = 2
@@ -119,8 +110,8 @@ theme_override_constants/separation = 10
 [node name="StackName" type="Label" parent="Root/AppMargin/App/Left/StackPanel/Margin/VBox/StackRow" unique_id=2145460585]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
-text = "Idle"
+theme_type_variation = &"HeadingLabel"
+text = "STACK_IDLE"
 
 [node name="StackChips" type="HBoxContainer" parent="Root/AppMargin/App/Left/StackPanel/Margin/VBox/StackRow" unique_id=1727338477]
 unique_name_in_owner = true
@@ -132,14 +123,13 @@ theme_override_constants/separation = 6
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
-text = "Skip target"
+text = "BTN_SKIP_TARGET"
 
 [node name="StackMessage" type="Label" parent="Root/AppMargin/App/Left/StackPanel/Margin/VBox" unique_id=1498735729]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 15
-text = "Nothing on the stack. Drag cards into the spell zone and press Play."
+theme_type_variation = &"DimLabel"
+text = "STACK_EMPTY"
 autowrap_mode = 3
 
 [node name="MainWrap" type="HBoxContainer" parent="Root/AppMargin/App/Left" unique_id=574784561]
@@ -158,10 +148,7 @@ layout_mode = 2
 
 [node name="Margin" type="MarginContainer" parent="Root/AppMargin/App/Left/MainWrap/Side/SpellZone" unique_id=633277498]
 layout_mode = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 10
+theme_type_variation = &"PanelMargin"
 
 [node name="VBox" type="VBoxContainer" parent="Root/AppMargin/App/Left/MainWrap/Side/SpellZone/Margin" unique_id=1579266022]
 layout_mode = 2
@@ -169,9 +156,8 @@ theme_override_constants/separation = 8
 
 [node name="Title" type="Label" parent="Root/AppMargin/App/Left/MainWrap/Side/SpellZone/Margin/VBox" unique_id=1540431503]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
-text = "Spell zone (last in, first out)"
+theme_type_variation = &"SmallDimLabel"
+text = "SPELL_ZONE_TITLE"
 uppercase = true
 
 [node name="SpellList" type="VBoxContainer" parent="Root/AppMargin/App/Left/MainWrap/Side/SpellZone/Margin/VBox" unique_id=423641885]
@@ -181,9 +167,8 @@ theme_override_constants/separation = 6
 
 [node name="SpellEmpty" type="Label" parent="Root/AppMargin/App/Left/MainWrap/Side/SpellZone/Margin/VBox/SpellList" unique_id=36160844]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
-text = "Drop cards here. The last card added resolves first (top of the list)."
+theme_type_variation = &"SmallDimLabel"
+text = "SPELL_ZONE_EMPTY"
 autowrap_mode = 3
 
 [node name="PlayButton" type="Button" parent="Root/AppMargin/App/Left/MainWrap/Side" unique_id=130693964]
@@ -191,17 +176,14 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 disabled = true
-text = "▶ Play"
+text = "BTN_PLAY"
 
 [node name="GraveyardPanel" type="PanelContainer" parent="Root/AppMargin/App/Left/MainWrap/Side" unique_id=221544235]
 layout_mode = 2
 
 [node name="Margin" type="MarginContainer" parent="Root/AppMargin/App/Left/MainWrap/Side/GraveyardPanel" unique_id=937262502]
 layout_mode = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 10
+theme_type_variation = &"PanelMargin"
 
 [node name="VBox" type="VBoxContainer" parent="Root/AppMargin/App/Left/MainWrap/Side/GraveyardPanel/Margin" unique_id=1728950274]
 layout_mode = 2
@@ -213,16 +195,14 @@ theme_override_constants/separation = 6
 
 [node name="Title" type="Label" parent="Root/AppMargin/App/Left/MainWrap/Side/GraveyardPanel/Margin/VBox/Header" unique_id=1075133452]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
-text = "My graveyard"
+theme_type_variation = &"SmallDimLabel"
+text = "GRAVEYARD_TITLE"
 uppercase = true
 
 [node name="GraveyardCount" type="Label" parent="Root/AppMargin/App/Left/MainWrap/Side/GraveyardPanel/Margin/VBox/Header" unique_id=398843009]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
+theme_type_variation = &"SmallDimLabel"
 text = "(0)"
 
 [node name="GraveyardList" type="VBoxContainer" parent="Root/AppMargin/App/Left/MainWrap/Side/GraveyardPanel/Margin/VBox" unique_id=661843576]
@@ -233,7 +213,7 @@ theme_override_constants/separation = 2
 [node name="GraveyardBackButton" type="Button" parent="Root/AppMargin/App/Left/MainWrap/Side/GraveyardPanel/Margin/VBox" unique_id=1602129792]
 unique_name_in_owner = true
 layout_mode = 2
-text = "↩ All to hand"
+text = "BTN_ALL_TO_HAND"
 
 [node name="MainArea" type="VBoxContainer" parent="Root/AppMargin/App/Left/MainWrap" unique_id=455721348]
 layout_mode = 2
@@ -248,10 +228,7 @@ who = "opp"
 
 [node name="Margin" type="MarginContainer" parent="Root/AppMargin/App/Left/MainWrap/MainArea/OpponentFace" unique_id=912520544]
 layout_mode = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 10
+theme_type_variation = &"PanelMargin"
 
 [node name="VBox" type="VBoxContainer" parent="Root/AppMargin/App/Left/MainWrap/MainArea/OpponentFace/Margin" unique_id=1720080650]
 layout_mode = 2
@@ -264,7 +241,7 @@ theme_override_constants/separation = 12
 [node name="Name" type="Label" parent="Root/AppMargin/App/Left/MainWrap/MainArea/OpponentFace/Margin/VBox/Row" unique_id=2049988595]
 custom_minimum_size = Vector2(96, 0)
 layout_mode = 2
-text = "Opponent"
+text = "FACE_OPPONENT"
 
 [node name="HpBar" type="ProgressBar" parent="Root/AppMargin/App/Left/MainWrap/MainArea/OpponentFace/Margin/VBox/Row" unique_id=1987268519]
 custom_minimum_size = Vector2(0, 12)
@@ -277,7 +254,7 @@ show_percentage = false
 [node name="Hp" type="Label" parent="Root/AppMargin/App/Left/MainWrap/MainArea/OpponentFace/Margin/VBox/Row" unique_id=2001525452]
 custom_minimum_size = Vector2(170, 0)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
+theme_type_variation = &"DimLabel"
 text = "♥ 100/100"
 horizontal_alignment = 2
 
@@ -286,10 +263,7 @@ layout_mode = 2
 
 [node name="Margin" type="MarginContainer" parent="Root/AppMargin/App/Left/MainWrap/MainArea/BoardPanel" unique_id=1428770848]
 layout_mode = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 10
+theme_type_variation = &"PanelMargin"
 
 [node name="VBox" type="VBoxContainer" parent="Root/AppMargin/App/Left/MainWrap/MainArea/BoardPanel/Margin" unique_id=765674767]
 layout_mode = 2
@@ -312,10 +286,7 @@ who = "me"
 
 [node name="Margin" type="MarginContainer" parent="Root/AppMargin/App/Left/MainWrap/MainArea/MyFace" unique_id=297391388]
 layout_mode = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 10
+theme_type_variation = &"PanelMargin"
 
 [node name="VBox" type="VBoxContainer" parent="Root/AppMargin/App/Left/MainWrap/MainArea/MyFace/Margin" unique_id=778791889]
 layout_mode = 2
@@ -328,7 +299,7 @@ theme_override_constants/separation = 12
 [node name="Name" type="Label" parent="Root/AppMargin/App/Left/MainWrap/MainArea/MyFace/Margin/VBox/Row" unique_id=577684431]
 custom_minimum_size = Vector2(96, 0)
 layout_mode = 2
-text = "You"
+text = "FACE_YOU"
 
 [node name="HpBar" type="ProgressBar" parent="Root/AppMargin/App/Left/MainWrap/MainArea/MyFace/Margin/VBox/Row" unique_id=1349114351]
 custom_minimum_size = Vector2(0, 12)
@@ -341,7 +312,7 @@ show_percentage = false
 [node name="Hp" type="Label" parent="Root/AppMargin/App/Left/MainWrap/MainArea/MyFace/Margin/VBox/Row" unique_id=126805183]
 custom_minimum_size = Vector2(170, 0)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
+theme_type_variation = &"DimLabel"
 text = "♥ 100/100"
 horizontal_alignment = 2
 
@@ -350,10 +321,7 @@ layout_mode = 2
 
 [node name="Margin" type="MarginContainer" parent="Root/AppMargin/App/Left/MainWrap/MainArea/HandPanel" unique_id=1387349634]
 layout_mode = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 10
+theme_type_variation = &"PanelMargin"
 
 [node name="VBox" type="VBoxContainer" parent="Root/AppMargin/App/Left/MainWrap/MainArea/HandPanel/Margin" unique_id=818146620]
 layout_mode = 2
@@ -365,16 +333,14 @@ theme_override_constants/separation = 6
 
 [node name="Title" type="Label" parent="Root/AppMargin/App/Left/MainWrap/MainArea/HandPanel/Margin/VBox/Header" unique_id=276541626]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
-text = "My hand"
+theme_type_variation = &"SmallDimLabel"
+text = "HAND_TITLE"
 uppercase = true
 
 [node name="HandCount" type="Label" parent="Root/AppMargin/App/Left/MainWrap/MainArea/HandPanel/Margin/VBox/Header" unique_id=733373672]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
+theme_type_variation = &"SmallDimLabel"
 text = "(0/12)"
 
 [node name="HandList" type="HFlowContainer" parent="Root/AppMargin/App/Left/MainWrap/MainArea/HandPanel/Margin/VBox" unique_id=2130244012]
@@ -390,10 +356,7 @@ layout_mode = 2
 
 [node name="Margin" type="MarginContainer" parent="Root/AppMargin/App/Left/MainWrap/MainArea/DeckPanel" unique_id=1165359782]
 layout_mode = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 10
+theme_type_variation = &"PanelMargin"
 
 [node name="VBox" type="VBoxContainer" parent="Root/AppMargin/App/Left/MainWrap/MainArea/DeckPanel/Margin" unique_id=567090233]
 layout_mode = 2
@@ -405,16 +368,14 @@ theme_override_constants/separation = 6
 
 [node name="Title" type="Label" parent="Root/AppMargin/App/Left/MainWrap/MainArea/DeckPanel/Margin/VBox/Header" unique_id=339909113]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
-text = "My deck"
+theme_type_variation = &"SmallDimLabel"
+text = "DECK_TITLE"
 uppercase = true
 
 [node name="DeckCount" type="Label" parent="Root/AppMargin/App/Left/MainWrap/MainArea/DeckPanel/Margin/VBox/Header" unique_id=1435180471]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
+theme_type_variation = &"SmallDimLabel"
 text = "(0)"
 
 [node name="DeckRow" type="HBoxContainer" parent="Root/AppMargin/App/Left/MainWrap/MainArea/DeckPanel/Margin/VBox" unique_id=641058562]
@@ -425,7 +386,7 @@ theme_override_constants/separation = 12
 unique_name_in_owner = true
 custom_minimum_size = Vector2(90, 120)
 layout_mode = 2
-tooltip_text = "Click to draw the top card"
+tooltip_text = "DECK_PILE_TOOLTIP"
 text = "0
 draw"
 
@@ -441,18 +402,18 @@ theme_override_constants/separation = 10
 [node name="DrawButton" type="Button" parent="Root/AppMargin/App/Left/MainWrap/MainArea/DeckPanel/Margin/VBox/DeckRow/DeckRight/DeckButtons" unique_id=500268065]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Draw"
+text = "BTN_DRAW"
 
 [node name="ShuffleButton" type="Button" parent="Root/AppMargin/App/Left/MainWrap/MainArea/DeckPanel/Margin/VBox/DeckRow/DeckRight/DeckButtons" unique_id=175088114]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Shuffle"
+text = "BTN_SHUFFLE"
 
 [node name="DeckResetButton" type="Button" parent="Root/AppMargin/App/Left/MainWrap/MainArea/DeckPanel/Margin/VBox/DeckRow/DeckRight/DeckButtons" unique_id=1936356864]
 unique_name_in_owner = true
 layout_mode = 2
-tooltip_text = "Replace the deck with the sample cards"
-text = "Reset to samples"
+tooltip_text = "DECK_RESET_TOOLTIP"
+text = "BTN_DECK_RESET"
 
 [node name="DeckList" type="HFlowContainer" parent="Root/AppMargin/App/Left/MainWrap/MainArea/DeckPanel/Margin/VBox/DeckRow/DeckRight" unique_id=936015649]
 unique_name_in_owner = true
@@ -476,10 +437,7 @@ layout_mode = 2
 
 [node name="Margin" type="MarginContainer" parent="Root/AppMargin/App/RightScroll/Right/DesignerPanel" unique_id=1407592789]
 layout_mode = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 10
+theme_type_variation = &"PanelMargin"
 
 [node name="VBox" type="VBoxContainer" parent="Root/AppMargin/App/RightScroll/Right/DesignerPanel/Margin" unique_id=105281166]
 layout_mode = 2
@@ -487,21 +445,19 @@ theme_override_constants/separation = 8
 
 [node name="Title" type="Label" parent="Root/AppMargin/App/RightScroll/Right/DesignerPanel/Margin/VBox" unique_id=196641370]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
-text = "Card designer"
+theme_type_variation = &"SmallDimLabel"
+text = "DESIGNER_TITLE"
 uppercase = true
 
 [node name="CardName" type="LineEdit" parent="Root/AppMargin/App/RightScroll/Right/DesignerPanel/Margin/VBox" unique_id=778434476]
 unique_name_in_owner = true
 layout_mode = 2
-placeholder_text = "Card name"
+placeholder_text = "CARD_NAME_PLACEHOLDER"
 
 [node name="DesignerHint" type="Label" parent="Root/AppMargin/App/RightScroll/Right/DesignerPanel/Margin/VBox" unique_id=667006207]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
-text = "Plays top to bottom. Drag a node by its name to reorder; indented nodes are inputs."
+theme_type_variation = &"SmallDimLabel"
+text = "DESIGNER_HINT"
 autowrap_mode = 3
 
 [node name="Chain" type="VBoxContainer" parent="Root/AppMargin/App/RightScroll/Right/DesignerPanel/Margin/VBox" unique_id=1361235125]
@@ -512,14 +468,13 @@ theme_override_constants/separation = 6
 
 [node name="ChainEmpty" type="Label" parent="Root/AppMargin/App/RightScroll/Right/DesignerPanel/Margin/VBox/Chain" unique_id=986367883]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
-text = "Drop nodes here, or click one below."
+theme_type_variation = &"SmallDimLabel"
+text = "CHAIN_EMPTY"
 
 [node name="DesignError" type="Label" parent="Root/AppMargin/App/RightScroll/Right/DesignerPanel/Margin/VBox" unique_id=1670503629]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.557, 0.525, 1)
+theme_type_variation = &"ErrorLabel"
 autowrap_mode = 3
 
 [node name="Actions" type="HFlowContainer" parent="Root/AppMargin/App/RightScroll/Right/DesignerPanel/Margin/VBox" unique_id=208978990]
@@ -531,35 +486,34 @@ theme_override_constants/v_separation = 8
 unique_name_in_owner = true
 layout_mode = 2
 disabled = true
-text = "Add to hand"
+text = "BTN_ADD_HAND"
 
 [node name="AddDeckButton" type="Button" parent="Root/AppMargin/App/RightScroll/Right/DesignerPanel/Margin/VBox/Actions" unique_id=1778783603]
 unique_name_in_owner = true
 layout_mode = 2
 disabled = true
-text = "Add to deck"
+text = "BTN_ADD_DECK"
 
 [node name="SaveCardButton" type="Button" parent="Root/AppMargin/App/RightScroll/Right/DesignerPanel/Margin/VBox/Actions" unique_id=1693575512]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Save card"
+text = "BTN_SAVE_CARD"
 
 [node name="ExportCardButton" type="Button" parent="Root/AppMargin/App/RightScroll/Right/DesignerPanel/Margin/VBox/Actions" unique_id=1530301290]
 unique_name_in_owner = true
 layout_mode = 2
-tooltip_text = "Download this card as a .json file"
-text = "Export"
+tooltip_text = "EXPORT_CARD_TOOLTIP"
+text = "BTN_EXPORT"
 
 [node name="ClearChainButton" type="Button" parent="Root/AppMargin/App/RightScroll/Right/DesignerPanel/Margin/VBox/Actions" unique_id=1839204460]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Clear"
+text = "BTN_CLEAR"
 
 [node name="PaletteTitle" type="Label" parent="Root/AppMargin/App/RightScroll/Right/DesignerPanel/Margin/VBox" unique_id=1551955456]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
-text = "Nodes — click to add, or drag in"
+theme_type_variation = &"SmallDimLabel"
+text = "PALETTE_TITLE"
 uppercase = true
 
 [node name="Palette" type="VBoxContainer" parent="Root/AppMargin/App/RightScroll/Right/DesignerPanel/Margin/VBox" unique_id=24947690]
@@ -572,10 +526,7 @@ layout_mode = 2
 
 [node name="Margin" type="MarginContainer" parent="Root/AppMargin/App/RightScroll/Right/SavedPanel" unique_id=1349251909]
 layout_mode = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 10
+theme_type_variation = &"PanelMargin"
 
 [node name="VBox" type="VBoxContainer" parent="Root/AppMargin/App/RightScroll/Right/SavedPanel/Margin" unique_id=2029379765]
 layout_mode = 2
@@ -587,23 +538,22 @@ theme_override_constants/separation = 8
 
 [node name="Title" type="Label" parent="Root/AppMargin/App/RightScroll/Right/SavedPanel/Margin/VBox/Header" unique_id=66507960]
 layout_mode = 2
+theme_type_variation = &"SmallDimLabel"
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
-text = "Saved cards"
+text = "SAVED_TITLE"
 uppercase = true
 
 [node name="ImportButton" type="Button" parent="Root/AppMargin/App/RightScroll/Right/SavedPanel/Margin/VBox/Header" unique_id=1941303028]
 unique_name_in_owner = true
 layout_mode = 2
-tooltip_text = "Load cards from a .json file"
-text = "Import"
+tooltip_text = "IMPORT_TOOLTIP"
+text = "BTN_IMPORT"
 
 [node name="ExportAllButton" type="Button" parent="Root/AppMargin/App/RightScroll/Right/SavedPanel/Margin/VBox/Header" unique_id=89826607]
 unique_name_in_owner = true
 layout_mode = 2
-tooltip_text = "Download all saved cards as a .json file"
-text = "Export all"
+tooltip_text = "EXPORT_ALL_TOOLTIP"
+text = "BTN_EXPORT_ALL"
 
 [node name="SavedList" type="VBoxContainer" parent="Root/AppMargin/App/RightScroll/Right/SavedPanel/Margin/VBox" unique_id=1884469121]
 unique_name_in_owner = true
@@ -612,9 +562,8 @@ theme_override_constants/separation = 6
 
 [node name="SavedEmpty" type="Label" parent="Root/AppMargin/App/RightScroll/Right/SavedPanel/Margin/VBox/SavedList" unique_id=1823263544]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
-text = "No saved cards yet. Design one and press Save card."
+theme_type_variation = &"SmallDimLabel"
+text = "SAVED_EMPTY"
 autowrap_mode = 3
 
 [node name="LogPanel" type="PanelContainer" parent="Root/AppMargin/App/RightScroll/Right" unique_id=1173047851]
@@ -622,10 +571,7 @@ layout_mode = 2
 
 [node name="Margin" type="MarginContainer" parent="Root/AppMargin/App/RightScroll/Right/LogPanel" unique_id=1293120943]
 layout_mode = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 10
+theme_type_variation = &"PanelMargin"
 
 [node name="VBox" type="VBoxContainer" parent="Root/AppMargin/App/RightScroll/Right/LogPanel/Margin" unique_id=1793576750]
 layout_mode = 2
@@ -633,16 +579,15 @@ theme_override_constants/separation = 8
 
 [node name="Title" type="Label" parent="Root/AppMargin/App/RightScroll/Right/LogPanel/Margin/VBox" unique_id=1947064105]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
-text = "Log"
+theme_type_variation = &"SmallDimLabel"
+text = "LOG_TITLE"
 uppercase = true
 
 [node name="Log" type="RichTextLabel" parent="Root/AppMargin/App/RightScroll/Right/LogPanel/Margin/VBox" unique_id=1758039290]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 260)
 layout_mode = 2
-theme_override_font_sizes/normal_font_size = 13
+theme_type_variation = &"LogText"
 bbcode_enabled = true
 scroll_following = true
 
@@ -651,10 +596,7 @@ layout_mode = 2
 
 [node name="Margin" type="MarginContainer" parent="Root/AppMargin/App/RightScroll/Right/TestsPanel" unique_id=1571324500]
 layout_mode = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 10
+theme_type_variation = &"PanelMargin"
 
 [node name="VBox" type="VBoxContainer" parent="Root/AppMargin/App/RightScroll/Right/TestsPanel/Margin" unique_id=1473923503]
 layout_mode = 2
@@ -662,15 +604,14 @@ theme_override_constants/separation = 8
 
 [node name="Title" type="Label" parent="Root/AppMargin/App/RightScroll/Right/TestsPanel/Margin/VBox" unique_id=1011481260]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.604, 0.631, 0.69, 1)
-theme_override_font_sizes/font_size = 13
-text = "Tests"
+theme_type_variation = &"SmallDimLabel"
+text = "TESTS_TITLE"
 uppercase = true
 
 [node name="RunTestsButton" type="Button" parent="Root/AppMargin/App/RightScroll/Right/TestsPanel/Margin/VBox" unique_id=271732386]
 unique_name_in_owner = true
 layout_mode = 2
-text = "▶ Run tests"
+text = "BTN_RUN_TESTS"
 
 [node name="TestSummary" type="Label" parent="Root/AppMargin/App/RightScroll/Right/TestsPanel/Margin/VBox" unique_id=188482220]
 unique_name_in_owner = true

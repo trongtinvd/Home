@@ -1,0 +1,64 @@
+keys,en
+APP_TITLE,Glyphcast sandbox
+APP_HINT,"Every glyph value is editable. Design a card, add it to your hand, drag it to the spell zone, press Play."
+SPEED,Speed
+SPEED_FAST,Fast
+SPEED_NORMAL,Normal
+SPEED_SLOW,Slow
+BTN_RESET_BOARD,Reset board
+STACK_IDLE,Idle
+BTN_SKIP_TARGET,Skip target
+STACK_EMPTY,Nothing on the stack. Drag cards into the spell zone and press Play.
+STACK_BOARD_RESET,Board reset.
+SPELL_ZONE_TITLE,"Spell zone (last in, first out)"
+SPELL_ZONE_EMPTY,Drop cards here. The last card added resolves first (top of the list).
+BTN_PLAY,▶ Play
+GRAVEYARD_TITLE,My graveyard
+BTN_ALL_TO_HAND,↩ All to hand
+FACE_OPPONENT,Opponent
+FACE_YOU,You
+FACE_HP,♥ {hp}/{max}
+FACE_SHIELD,  🛡 {v}
+ROW_OPP_BACK,Opponent back row
+ROW_OPP_FRONT,Opponent front row
+ROW_MY_FRONT,My front row
+ROW_MY_BACK,My back row
+ZONE_EMPTY_TOOLTIP,{row}: empty zone
+STAT_POWER,⚔ {v}
+STAT_HP,♥ {v}
+STAT_SHIELD,🛡 {v}
+UNIT_TOOLTIP,{name}\nPower {power}   HP {hp} / {max}   Shield {shield}
+ATTACHMENT,+ {name}
+HAND_TITLE,My hand
+DECK_TITLE,My deck
+DECK_PILE,{n}\ndraw
+DECK_PILE_TOOLTIP,Click to draw the top card
+BTN_DRAW,Draw
+BTN_SHUFFLE,Shuffle
+BTN_DECK_RESET,Reset to samples
+DECK_RESET_TOOLTIP,Replace the deck with the sample cards
+DESIGNER_TITLE,Card designer
+CARD_NAME_PLACEHOLDER,Card name
+DESIGNER_HINT,Plays top to bottom. Drag a node by its name to reorder; indented nodes are inputs.
+CHAIN_EMPTY,"Drop nodes here, or click one below."
+BTN_ADD_HAND,Add to hand
+BTN_ADD_DECK,Add to deck
+BTN_SAVE_CARD,Save card
+BTN_EXPORT,Export
+EXPORT_CARD_TOOLTIP,Download this card as a .json file
+BTN_CLEAR,Clear
+PALETTE_TITLE,"Nodes — click to add, or drag in"
+SAVED_TITLE,Saved cards
+BTN_IMPORT,Import
+IMPORT_TOOLTIP,Load cards from a .json file
+BTN_EXPORT_ALL,Export all
+EXPORT_ALL_TOOLTIP,Download all saved cards as a .json file
+SAVED_EMPTY,No saved cards yet. Design one and press Save card.
+LOG_TITLE,Log
+TESTS_TITLE,Tests
+BTN_RUN_TESTS,▶ Run tests
+LOG_READY,Sandbox ready. Your deck has {n} sample cards: click it to draw.
+LOG_DECK_EMPTY,Your deck is empty.
+LOG_HAND_FULL,Hand is full ({max}).
+LOG_DRAW,You draw {card}.
+LOG_BOARD_RESET,Board reset.

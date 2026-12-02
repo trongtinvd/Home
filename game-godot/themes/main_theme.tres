@@ -1,0 +1,313 @@
+[gd_resource type="Theme" format=3]
+
+[sub_resource type="StyleBoxFlat" id="btn_normal"]
+content_margin_left = 16.0
+content_margin_top = 9.0
+content_margin_right = 16.0
+content_margin_bottom = 9.0
+bg_color = Color(0.152941, 0.168627, 0.207843, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227451, 0.25098, 0.301961, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="btn_hover"]
+content_margin_left = 16.0
+content_margin_top = 9.0
+content_margin_right = 16.0
+content_margin_bottom = 9.0
+bg_color = Color(0.152941, 0.168627, 0.207843, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.345098, 0.65098, 1, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="btn_pressed"]
+content_margin_left = 16.0
+content_margin_top = 9.0
+content_margin_right = 16.0
+content_margin_bottom = 9.0
+bg_color = Color(0.196078, 0.215686, 0.270588, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.345098, 0.65098, 1, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="btn_disabled"]
+content_margin_left = 16.0
+content_margin_top = 9.0
+content_margin_right = 16.0
+content_margin_bottom = 9.0
+bg_color = Color(0.152941, 0.168627, 0.207843, 0.4)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227451, 0.25098, 0.301961, 0.4)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="btn_focus"]
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.345098, 0.65098, 1, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="lineedit"]
+content_margin_left = 10.0
+content_margin_top = 8.0
+content_margin_right = 10.0
+content_margin_bottom = 8.0
+bg_color = Color(0.0784314, 0.0862745, 0.105882, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227451, 0.25098, 0.301961, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="panel"]
+bg_color = Color(0.113725, 0.12549, 0.152941, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227451, 0.25098, 0.301961, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="app_bg"]
+bg_color = Color(0.0784314, 0.0862745, 0.105882, 1)
+
+[sub_resource type="StyleBoxFlat" id="zone_opp"]
+content_margin_left = 5.0
+content_margin_top = 5.0
+content_margin_right = 5.0
+content_margin_bottom = 5.0
+bg_color = Color(0.760784, 0.235294, 0.243137, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227451, 0.25098, 0.301961, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="zone_mine"]
+content_margin_left = 5.0
+content_margin_top = 5.0
+content_margin_right = 5.0
+content_margin_bottom = 5.0
+bg_color = Color(0.227451, 0.25098, 0.54902, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227451, 0.25098, 0.301961, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="unit_panel"]
+content_margin_left = 6.0
+content_margin_top = 5.0
+content_margin_right = 6.0
+content_margin_bottom = 5.0
+bg_color = Color(0.152941, 0.168627, 0.207843, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227451, 0.25098, 0.301961, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="object_panel"]
+content_margin_left = 6.0
+content_margin_top = 5.0
+content_margin_right = 6.0
+content_margin_bottom = 5.0
+bg_color = Color(0.180392, 0.156863, 0.219608, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227451, 0.25098, 0.301961, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="unit_hp_bg"]
+content_margin_left = 0.0
+content_margin_top = 3.0
+content_margin_right = 0.0
+content_margin_bottom = 3.0
+bg_color = Color(0.0470588, 0.0509804, 0.0627451, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[sub_resource type="StyleBoxFlat" id="unit_hp_fill"]
+bg_color = Color(0.898039, 0.32549, 0.294118, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[sub_resource type="StyleBoxFlat" id="face_bar_bg"]
+bg_color = Color(0.0470588, 0.0509804, 0.0627451, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="face_bar_me"]
+bg_color = Color(0.247059, 0.72549, 0.313725, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="face_bar_opp"]
+bg_color = Color(0.898039, 0.32549, 0.294118, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[resource]
+default_font_size = 15
+Button/colors/font_color = Color(0.913725, 0.921569, 0.941176, 1)
+Button/colors/font_hover_color = Color(0.913725, 0.921569, 0.941176, 1)
+Button/colors/font_pressed_color = Color(0.913725, 0.921569, 0.941176, 1)
+Button/colors/font_focus_color = Color(0.913725, 0.921569, 0.941176, 1)
+Button/colors/font_disabled_color = Color(0.913725, 0.921569, 0.941176, 0.4)
+Button/styles/normal = SubResource("btn_normal")
+Button/styles/hover = SubResource("btn_hover")
+Button/styles/pressed = SubResource("btn_pressed")
+Button/styles/disabled = SubResource("btn_disabled")
+Button/styles/focus = SubResource("btn_focus")
+OptionButton/colors/font_color = Color(0.913725, 0.921569, 0.941176, 1)
+OptionButton/colors/font_hover_color = Color(0.913725, 0.921569, 0.941176, 1)
+OptionButton/colors/font_pressed_color = Color(0.913725, 0.921569, 0.941176, 1)
+OptionButton/colors/font_focus_color = Color(0.913725, 0.921569, 0.941176, 1)
+OptionButton/colors/font_disabled_color = Color(0.913725, 0.921569, 0.941176, 0.4)
+OptionButton/styles/normal = SubResource("btn_normal")
+OptionButton/styles/hover = SubResource("btn_hover")
+OptionButton/styles/pressed = SubResource("btn_pressed")
+OptionButton/styles/disabled = SubResource("btn_disabled")
+OptionButton/styles/focus = SubResource("btn_focus")
+Label/colors/font_color = Color(0.913725, 0.921569, 0.941176, 1)
+LineEdit/colors/font_color = Color(0.913725, 0.921569, 0.941176, 1)
+LineEdit/colors/font_placeholder_color = Color(0.603922, 0.631373, 0.690196, 1)
+LineEdit/styles/normal = SubResource("lineedit")
+LineEdit/styles/focus = SubResource("btn_focus")
+PanelContainer/styles/panel = SubResource("panel")
+RichTextLabel/colors/default_color = Color(0.913725, 0.921569, 0.941176, 1)
+AppBackground/base_type = &"Panel"
+AppBackground/styles/panel = SubResource("app_bg")
+TitleLabel/base_type = &"Label"
+TitleLabel/font_sizes/font_size = 18
+HeadingLabel/base_type = &"Label"
+HeadingLabel/font_sizes/font_size = 16
+DimLabel/base_type = &"Label"
+DimLabel/colors/font_color = Color(0.603922, 0.631373, 0.690196, 1)
+SmallDimLabel/base_type = &"Label"
+SmallDimLabel/colors/font_color = Color(0.603922, 0.631373, 0.690196, 1)
+SmallDimLabel/font_sizes/font_size = 13
+ErrorLabel/base_type = &"Label"
+ErrorLabel/colors/font_color = Color(1, 0.556863, 0.52549, 1)
+RowLabel/base_type = &"Label"
+RowLabel/colors/font_color = Color(0.603922, 0.631373, 0.690196, 1)
+RowLabel/font_sizes/font_size = 12
+LogText/base_type = &"RichTextLabel"
+LogText/font_sizes/normal_font_size = 13
+PanelMargin/base_type = &"MarginContainer"
+PanelMargin/constants/margin_left = 12
+PanelMargin/constants/margin_top = 10
+PanelMargin/constants/margin_right = 12
+PanelMargin/constants/margin_bottom = 10
+TopBarMargin/base_type = &"MarginContainer"
+TopBarMargin/constants/margin_left = 18
+TopBarMargin/constants/margin_top = 12
+TopBarMargin/constants/margin_right = 18
+TopBarMargin/constants/margin_bottom = 12
+PageMargin/base_type = &"MarginContainer"
+PageMargin/constants/margin_left = 18
+PageMargin/constants/margin_top = 16
+PageMargin/constants/margin_right = 18
+PageMargin/constants/margin_bottom = 16
+HpBarMe/base_type = &"ProgressBar"
+HpBarMe/styles/background = SubResource("face_bar_bg")
+HpBarMe/styles/fill = SubResource("face_bar_me")
+HpBarOpp/base_type = &"ProgressBar"
+HpBarOpp/styles/background = SubResource("face_bar_bg")
+HpBarOpp/styles/fill = SubResource("face_bar_opp")
+ZoneOpp/base_type = &"PanelContainer"
+ZoneOpp/styles/panel = SubResource("zone_opp")
+ZoneMine/base_type = &"PanelContainer"
+ZoneMine/styles/panel = SubResource("zone_mine")
+ZoneObjects/base_type = &"VBoxContainer"
+ZoneObjects/constants/separation = 4
+UnitPanel/base_type = &"PanelContainer"
+UnitPanel/styles/panel = SubResource("unit_panel")
+ObjectPanel/base_type = &"PanelContainer"
+ObjectPanel/styles/panel = SubResource("object_panel")
+UnitBox/base_type = &"VBoxContainer"
+UnitBox/constants/separation = 4
+UnitName/base_type = &"Label"
+UnitName/font_sizes/font_size = 13
+UnitHpBar/base_type = &"ProgressBar"
+UnitHpBar/styles/background = SubResource("unit_hp_bg")
+UnitHpBar/styles/fill = SubResource("unit_hp_fill")
+StatPower/base_type = &"Label"
+StatPower/colors/font_color = Color(0.941176, 0.701961, 0.352941, 1)
+StatPower/font_sizes/font_size = 13
+StatShield/base_type = &"Label"
+StatShield/colors/font_color = Color(0.603922, 0.631373, 0.690196, 1)
+StatShield/font_sizes/font_size = 12
+StatHp/base_type = &"Label"
+StatHp/colors/font_color = Color(1, 0.556863, 0.52549, 1)
+StatHp/font_sizes/font_size = 13
+AttachmentLabel/base_type = &"Label"
+AttachmentLabel/colors/font_color = Color(0.603922, 0.631373, 0.690196, 1)
+AttachmentLabel/font_sizes/font_size = 11
+Log/colors/good = Color(0.494118, 0.905882, 0.529412, 1)
+Log/colors/hit = Color(1, 0.556863, 0.52549, 1)
+Log/colors/dim = Color(0.603922, 0.631373, 0.690196, 1)
+Log/colors/sys = Color(0.47451, 0.752941, 1, 1)

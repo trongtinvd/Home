@@ -8,8 +8,8 @@ extends Node
 signal changed
 signal logged(message: String, kind: String)
 
-## Row names, top to bottom.  (JS: NAMES)
-const NAMES := ["Opponent back row", "Opponent front row", "My front row", "My back row"]
+## Row names, top to bottom, as translation keys (locale/strings.csv). Show with tr(NAMES[r]).  (JS: NAMES)
+const NAMES := ["ROW_OPP_BACK", "ROW_OPP_FRONT", "ROW_MY_FRONT", "ROW_MY_BACK"]
 const ROWS := 4
 const COLS := 5
 const START_HP := 100
@@ -17,63 +17,59 @@ const HAND_MAX := 12
 const QUEUE_MAX := 8
 
 # ---------- state (JS: the S object) ----------
-var board: Array = []                 ## board[row][col] = unit Dictionary, or null = empty zone
+var board := Board.new(ROWS, COLS)    ## the zones and everything on them (scripts/logic/board/)
 var hp := {"me": START_HP, "opp": START_HP}
 var max_hp := {"me": START_HP, "opp": START_HP}
 var sh := {"me": 0, "opp": 0}          ## shields
-var hand: Array = []                  ## cards in hand: {uid, name, glyphs}
+var hand: Array = []                  ## cards in hand: {card_id, name, glyphs}
 var queue: Array = []                 ## spell zone; resolves last in, first out (pop_back)
 var gy: Array = []                    ## graveyard
-var lib: Array = []                   ## card library: {name, glyphs} (no uid)
+var lib: Array = []                   ## card library: {name, glyphs} (no card_id)
 var deck: Array = []                  ## draw pile; the top card is the LAST element
 var busy := false                     ## true while a Play is resolving
 var over := false                     ## true when a player hit 0 HP
 var play_no := 0
 var speed := 350                      ## ms between resolution steps (JS: speed)
 
-var _uid_n := 1
+## Card ids. Called card_id (not uid) so they aren't confused with Godot's resource UIDs.
+var _next_card_id := 1
 
 
 ## Next unique card id.  (JS: uid)
-func next_uid() -> int:
-	_uid_n += 1
-	return _uid_n - 1
+func next_card_id() -> int:
+	_next_card_id += 1
+	return _next_card_id - 1
 
 
-## Card factory: a fresh card with its own uid and a copy of the glyphs.  (JS: mk)
+## Card factory: a fresh card with its own card_id and a copy of the glyphs.  (JS: mk)
 func mk(card_name: String, glyphs: Array) -> Dictionary:
-	return {"uid": next_uid(), "name": card_name, "glyphs": Glyphs.clone(glyphs)}
-
-
-static func unit(unit_name: String, atk: int, unit_hp: int) -> Dictionary:
-	return {"name": unit_name, "atk": atk, "hp": unit_hp, "max": unit_hp, "sh": 0}
+	return {"card_id": next_card_id(), "name": card_name, "glyphs": Glyphs.clone(glyphs)}
 
 
 func _ready() -> void:
+	# The board reports place/remove/attach; pass it on as our own "changed".
+	board.changed.connect(changed.emit)
 	reset_board()
 	reset_deck()
 
 
 # ---------- board ----------
+## Spawn the stage: empty board plus the sample units.  (JS: resetBoard)
 func reset_board() -> void:
-	board = []
-	for r in ROWS:
-		var row := []
-		row.resize(COLS)  # resize fills with null = empty zones
-		board.append(row)
+	board.clear()
 	hp = {"me": START_HP, "opp": START_HP}
 	max_hp = {"me": START_HP, "opp": START_HP}
 	sh = {"me": 0, "opp": 0}
 	over = false
 	busy = false
 	play_no = 0
-	board[1][0] = unit("Goblin", 3, 6)
-	board[1][2] = unit("Training Dummy", 0, 12)
-	board[1][3] = unit("Cultist", 2, 6)
-	board[0][1] = unit("Imp", 2, 5)
-	board[0][2] = unit("Totem", 4, 8)
-	board[0][4] = unit("Wraith", 5, 7)
-	board[2][3] = unit("Squire", 2, 6)
+	board.place(Unit.new("Goblin", 3, 6), 1, 0)
+	board.place(Unit.new("Training Dummy", 0, 12), 1, 2)
+	board.place(Unit.new("Cultist", 2, 6), 1, 3)
+	board.place(Unit.new("Imp", 2, 5), 0, 1)
+	board.place(Unit.new("Totem", 4, 8), 0, 2)
+	board.place(Unit.new("Wraith", 5, 7), 0, 4)
+	board.place(Unit.new("Squire", 2, 6), 2, 3)
 	changed.emit()
 
 
@@ -127,14 +123,14 @@ func draw_top() -> bool:
 	if busy:
 		return false
 	if deck.is_empty():
-		game_log("Your deck is empty.", "dim")
+		game_log("LOG_DECK_EMPTY", "dim")
 		return false
 	if hand.size() >= HAND_MAX:
-		game_log("Hand is full (%d)." % HAND_MAX, "dim")
+		game_log("LOG_HAND_FULL", "dim", {"max": HAND_MAX})
 		return false
 	var c: Dictionary = deck.pop_back()
 	hand.push_back(c)
-	game_log("You draw %s." % c.name, "good")
+	game_log("LOG_DRAW", "good", {"card": c.name})
 	changed.emit()
 	return true
 
@@ -144,9 +140,13 @@ func draw_top() -> bool:
 var log_mute := false
 var test_log: Array[String] = []
 
+## Add a log line. `message` is a translation key from locale/strings.csv, e.g.
+##   game_log("LOG_DRAW", "good", {"card": c.name})   ->  "You draw Fire Bolt."
+## The text's {card} is filled from args. Plain text works too (tr() returns unknown keys as is).
 ## Not called "log": that name is GDScript's built-in natural logarithm.
-func game_log(message: String, kind: String = "") -> void:
+func game_log(message: String, kind: String = "", args: Dictionary = {}) -> void:
+	var text := tr(message).format(args) if args else tr(message)
 	if log_mute:
-		test_log.append(message)
+		test_log.append(text)
 		return
-	logged.emit(message, kind)
+	logged.emit(text, kind)

@@ -1,0 +1,66 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/board/unit_view.gd" id="1_unit"]
+
+[node name="UnitView" type="PanelContainer"]
+size_flags_vertical = 3
+mouse_filter = 2
+theme_type_variation = &"UnitPanel"
+script = ExtResource("1_unit")
+
+[node name="VBox" type="VBoxContainer" parent="."]
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"UnitBox"
+
+[node name="UnitName" type="Label" parent="VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"UnitName"
+text = "Unit"
+text_overrun_behavior = 3
+
+[node name="Attachments" type="HFlowContainer" parent="VBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Spacer" type="Control" parent="VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="HpBar" type="ProgressBar" parent="VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"UnitHpBar"
+value = 100.0
+show_percentage = false
+
+[node name="Stats" type="HBoxContainer" parent="VBox"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Power" type="Label" parent="VBox/Stats"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"StatPower"
+text = "⚔ 0"
+
+[node name="Shield" type="Label" parent="VBox/Stats"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"StatShield"
+horizontal_alignment = 1
+
+[node name="Hp" type="Label" parent="VBox/Stats"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"StatHp"
+text = "♥ 0"
+horizontal_alignment = 2

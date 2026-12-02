@@ -11,10 +11,13 @@ const CardScene := preload("res://scenes/cards/card_view.tscn")
 
 ## _zone_views[row][col] = the ZoneView node for that zone.
 var _zone_views: Array = []
+## Panels a card can be dropped on: panel -> its drop handler.  (phase 6)
+var _drop_targets := {}
 
 
 func _ready() -> void:
 	_build_board()
+	_setup_drop_targets()
 
 	# Signals: "when Game emits X, call this function". The logic never touches UI nodes.
 	Game.logged.connect(_on_game_logged)
@@ -118,7 +121,9 @@ func _refresh_cards() -> void:
 		entry.theme_type_variation = &"DeckEntry"
 		entry.tooltip_text = tr("DECK_ENTRY_TOOLTIP").format(
 				{"chain": " → ".join(PackedStringArray(c.glyphs.map(Glyphs.label)))})
-		entry.mouse_filter = Control.MOUSE_FILTER_STOP  # Labels ignore the mouse by default
+		# Labels ignore the mouse by default. PASS (not STOP): the entry gets clicks and its
+		# tooltip, and a card dropped on it still reaches the deck panel (phase 6).
+		entry.mouse_filter = Control.MOUSE_FILTER_PASS
 		entry.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		# bind(c): when the signal fires, c is passed as an extra last argument.
 		entry.gui_input.connect(_on_deck_entry_input.bind(c))
@@ -139,7 +144,7 @@ func _clear(container: Node) -> void:
 ## The handler moves the card, which frees this very view; doing that while the view is
 ## still in the middle of handling its own click is asking for trouble.
 func _configure_hand_card(view: CardView, card: Dictionary, _i: int) -> void:
-	view.show_card(card, 0, false, true, true)
+	view.show_card(card, 0, false, true, true, "hand")  # "hand": draggable (phase 6)
 	if not view.double_clicked.is_connected(_on_hand_card_double_clicked):
 		view.double_clicked.connect(_on_hand_card_double_clicked, CONNECT_DEFERRED)
 		view.edit_pressed.connect(_on_card_edit_pressed)
@@ -149,6 +154,11 @@ func _configure_queue_card(view: CardView, card: Dictionary, i: int) -> void:
 	view.show_card(card, i + 1, true)
 	if not view.remove_pressed.is_connected(Game.queue_to_hand):
 		view.remove_pressed.connect(Game.queue_to_hand, CONNECT_DEFERRED)
+		# Its ✕ button is STOP: let a hand card dropped on it still land in the spell zone.
+		var stops: Array[Control] = []
+		_collect_stop_controls(view, stops)
+		for control in stops:
+			control.set_drag_forwarding(Callable(), _can_drop_card, _drop_on_spell_zone)
 
 
 ## Double-click a hand card -> spell zone. The ignored bool is to_queue's return value.
@@ -164,6 +174,81 @@ func _on_card_edit_pressed(card: Dictionary) -> void:
 func _on_deck_entry_input(event: InputEvent, card: Dictionary) -> void:
 	if event is InputEventMouseButton and event.double_click and event.button_index == MOUSE_BUTTON_LEFT:
 		Game.take_from_deck.call_deferred(card)  # deferred: see _configure_hand_card
+
+
+# ---------- drag & drop (phase 6) ----------
+# A card dragged from the hand (CardView._get_drag_data) can be dropped on:
+#   the spell zone -> Game.to_queue          (JS: #spellZone drop in dragdrop.js)
+#   the deck panel -> Game.hand_to_deck_top  (JS: #deckZone drop in designer.js)
+# SpellZone and DeckPanel are plain PanelContainers in Main.tscn with no script of their
+# own, so instead of giving each a script with _can_drop_data/_drop_data, we FORWARD
+# those calls to functions here with set_drag_forwarding.
+#
+# How Godot picks the drop target: it starts at the Control under the mouse and asks it
+# "_can_drop_data?". If not, it asks the parent, and so on, but it stops at the first
+# Control whose mouse_filter is STOP. So children with STOP (the deck buttons) get the
+# same forwarding, and cards / deck entries use PASS so the question goes up to the panel.
+
+func _setup_drop_targets() -> void:
+	_add_drop_target(%SpellZone, _drop_on_spell_zone)
+	_add_drop_target(%DeckPanel, _drop_on_deck)
+	set_process(false)  # _process only runs during a drag (see _notification)
+
+
+func _add_drop_target(panel: Control, on_drop: Callable) -> void:
+	_drop_targets[panel] = on_drop
+	var controls: Array[Control] = [panel]
+	_collect_stop_controls(panel, controls)
+	for control in controls:
+		# Callable() = this control doesn't START drags; it only accepts drops.
+		control.set_drag_forwarding(Callable(), _can_drop_card, on_drop)
+
+
+## Every descendant that would stop the "can you take this?" question on its way up.
+func _collect_stop_controls(node: Node, out: Array[Control]) -> void:
+	for child in node.get_children():
+		if child is Control and child.mouse_filter == Control.MOUSE_FILTER_STOP:
+			out.append(child)
+		_collect_stop_controls(child, out)
+
+
+## Called over and over while a drag hovers a target. true = the mouse shows "can drop"
+## and _drop_data is called on release. (JS: dragover + preventDefault)
+func _can_drop_card(_at: Vector2, data: Variant) -> bool:
+	return data is Dictionary and data.get("type") == "card" and data.get("from") == "hand" \
+			and not Game.busy
+
+
+## to_queue logs "spell zone is full" itself. The dropped card's view is freed by the
+## refresh, which is fine here: the drop is handled by the target, not by the card view.
+func _drop_on_spell_zone(_at: Vector2, data: Variant) -> void:
+	Game.to_queue(data.card)
+
+
+func _drop_on_deck(_at: Vector2, data: Variant) -> void:
+	Game.hand_to_deck_top(data.card)
+
+
+## Highlight the target under the mouse (JS: the "over" class, added on dragover and
+## removed on dragleave). Godot has no "drag left" callback, so while a drag is going on
+## we check every frame which target the mouse is over.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_DRAG_BEGIN:
+		set_process(true)
+	elif what == NOTIFICATION_DRAG_END:
+		set_process(false)
+		for panel: Control in _drop_targets:
+			panel.theme_type_variation = &""
+
+
+func _process(_delta: float) -> void:
+	var viewport := get_viewport()
+	var data: Variant = viewport.gui_get_drag_data()
+	var hovered := viewport.gui_get_hovered_control()  # the Control under the mouse, or null
+	for panel: Control in _drop_targets:
+		var over := hovered != null and (hovered == panel or panel.is_ancestor_of(hovered)) \
+				and _can_drop_card(Vector2.ZERO, data)
+		panel.theme_type_variation = &"DropTargetOver" if over else &""
 
 
 ## Reset board button.  (JS: $('#resetBtn').onclick in dragdrop.js)

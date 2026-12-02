@@ -175,6 +175,19 @@ func queue_to_hand(card: Dictionary) -> bool:
 	return true
 
 
+## Hand -> top of the deck (a hand card dropped on the deck panel).  (JS: #deckZone drop in designer.js)
+func hand_to_deck_top(card: Dictionary) -> bool:
+	if busy:
+		return false
+	var i := _index_of(hand, card)
+	if i < 0:
+		return false
+	deck.push_back(hand.pop_at(i))  # top of the deck = last element
+	game_log("LOG_PUT_ON_DECK", "sys", {"card": card.name})
+	changed.emit()
+	return true
+
+
 ## Take a chosen card out of the deck into the hand (double-click in the deck list).
 ## Silent when busy or the hand is full, like the web version.  (JS: d.ondblclick in render.js)
 func take_from_deck(card: Dictionary) -> bool:

@@ -2,6 +2,7 @@ class_name CardView
 extends PanelContainer
 ## One card (scenes/cards/card_view.tscn): name, a colored chip per glyph, "N glyphs",
 ## and optional extras: a queue number, a ✎ button and a ✕ button.  (JS: cardEl + chipsEl)
+## A card can also be dragged (phase 6) when show_card gets a drag_source.
 ##
 ## Like the board views, a card view only SHOWS a card and REPORTS clicks through signals.
 ## It never changes Game itself: main.gd decides what a click means (hand -> spell zone...).
@@ -23,6 +24,8 @@ const CHIP_VARIATIONS := {
 ## The card shown: {card_id, name, glyphs}.
 var card: Dictionary
 var double_click_enabled := false
+## Where a drag of this card starts from, e.g. "hand". "" = not draggable.  (JS: c.draggable)
+var drag_source := ""
 
 
 func _ready() -> void:
@@ -35,7 +38,9 @@ func _ready() -> void:
 ##   number:  0 = no badge, otherwise the badge text   (JS: num)
 ##   remove / edit: show the ✕ / ✎ button              (JS: x / edit)
 ##   double_click: emit double_clicked on double-click (JS: dbl)
-func show_card(c: Dictionary, number := 0, remove := false, edit := false, double_click := false) -> void:
+##   drag_source: "" = can't be dragged, otherwise put in the drag data as "from" (JS: drag)
+func show_card(c: Dictionary, number := 0, remove := false, edit := false, double_click := false,
+		drag_source_: String = "") -> void:
 	var glyphs_changed: bool = card.is_empty() or card.glyphs != c.glyphs
 	card = c
 	%CardName.text = c.name
@@ -44,6 +49,7 @@ func show_card(c: Dictionary, number := 0, remove := false, edit := false, doubl
 	%RemoveButton.visible = remove
 	%EditButton.visible = edit
 	double_click_enabled = double_click
+	drag_source = drag_source_
 	var n: int = c.glyphs.size()
 	%GlyphCount.text = tr("CARD_GLYPHS_ONE" if n == 1 else "CARD_GLYPHS_MANY").format({"n": n})
 	if glyphs_changed:
@@ -69,6 +75,37 @@ func _gui_input(event: InputEvent) -> void:
 			and event.button_index == MOUSE_BUTTON_LEFT:
 		double_clicked.emit(card)
 		accept_event()
+
+
+# ---------- drag & drop (phase 6) ----------
+# Godot calls _get_drag_data on the Control under the mouse when the left button is held
+# and the mouse moves a few pixels. Returning something (not null) starts a drag carrying
+# that value; the Control under the mouse at release gets _can_drop_data / _drop_data.
+# (JS: draggable=true + dragstart + dataTransfer.setData('text/card', id))
+
+## Start dragging this card. at_position = where on the card the mouse grabbed it.
+func _get_drag_data(at_position: Vector2) -> Variant:
+	if drag_source == "" or Game.busy:
+		return null  # null = no drag
+	# The preview follows the mouse. It's a second copy of this card scene, shifted so the
+	# spot you grabbed stays under the mouse (the preview's own origin sits at the mouse).
+	var copy: CardView = load(scene_file_path).instantiate()
+	copy.custom_minimum_size = size  # same width as the original
+	copy.position = -at_position
+	var preview := Control.new()
+	preview.modulate.a = 0.85
+	preview.add_child(copy)
+	set_drag_preview(preview)  # adds it to the screen, so copy's %nodes are ready now
+	copy.show_card(card)
+	modulate.a = 0.4  # fade the original while it's "in the air"
+	return {"type": "card", "card": card, "from": drag_source}
+
+
+## Every node gets NOTIFICATION_DRAG_END when any drag ends (dropped or cancelled).
+## If the card didn't move, it's still here: un-fade it.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_DRAG_END:
+		modulate.a = 1.0
 
 
 ## Keep the CardViews in `container` in step with `cards` (same order), the same way

@@ -61,6 +61,7 @@ LOG_READY,Sandbox ready. Your deck has {n} sample cards: click it to draw.
 LOG_DECK_EMPTY,Your deck is empty.
 LOG_HAND_FULL,Hand is full ({max}).
 LOG_DRAW,You draw {card}.
+LOG_PUT_ON_DECK,{card} put on top of your deck.
 LOG_BOARD_RESET,Board reset.
 LOG_TAKE_FROM_DECK,You take {card} from the deck.
 LOG_SPELL_ZONE_FULL,Spell zone is full ({max}).

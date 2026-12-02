@@ -383,6 +383,22 @@ corner_radius_top_right = 10
 corner_radius_bottom_right = 10
 corner_radius_bottom_left = 10
 
+[sub_resource type="StyleBoxFlat" id="drop_over"]
+content_margin_left = 1.0
+content_margin_top = 1.0
+content_margin_right = 1.0
+content_margin_bottom = 1.0
+bg_color = Color(0.141176, 0.164706, 0.215686, 1.0)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.345098, 0.65098, 1, 1.0)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
 [resource]
 default_font_size = 15
 Button/colors/font_color = Color(0.913725, 0.921569, 0.941176, 1)
@@ -544,3 +560,5 @@ DeckPileEmpty/styles/normal = SubResource("deck_pile_empty")
 DeckPileEmpty/styles/hover = SubResource("deck_pile_empty")
 DeckPileEmpty/styles/pressed = SubResource("deck_pile_empty")
 DeckPileEmpty/styles/focus = SubResource("deck_pile_empty")
+DropTargetOver/base_type = &"PanelContainer"
+DropTargetOver/styles/panel = SubResource("drop_over")

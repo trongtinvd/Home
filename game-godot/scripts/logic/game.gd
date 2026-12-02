@@ -37,6 +37,9 @@ var busy := false                     ## true while a Play is resolving (waiting
 var over := false                     ## true when a player hit 0 HP
 var play_no := 0
 var speed := 350                      ## ms per "wait" step; the UI's event player uses it (JS: speed)
+## Tests (phase 12) switch this on: no events go to the UI at all, so the screen keeps
+## showing your game while the tests play on their own board.
+var mute_events := false
 ## Spawn the demo attachments on reset (a pilot in a mech, a sword on the Squire...), to try
 ## targeting attached objects. Tests switch this off.
 var demo_attachments := true
@@ -73,8 +76,8 @@ func _ready() -> void:
 
 ## Send one event to the UI (see the list at the top).
 func emit_event(ev: Dictionary) -> void:
-	if rules.aborting:
-		return  # a play being thrown away by reset_board: show nothing
+	if rules.aborting or mute_events:
+		return  # a play being thrown away by reset_board, or tests running: show nothing
 	event.emit(ev)
 
 
@@ -367,6 +370,9 @@ func reset_deck_to_samples() -> void:
 ## Tests set this to true: messages go to test_log instead of the screen.  (JS: LOG_MUTE / TEST_LOG)
 var log_mute := false
 var test_log: Array[String] = []
+## The translation keys of the muted lines, so tests can check "was LOG_DIES logged?"
+## without depending on the English text.
+var test_log_keys: Array[String] = []
 
 ## Add a log line. `message` is a translation key from locale/strings.csv, e.g.
 ##   game_log("LOG_DRAW", "good", {"card": c.name})   ->  "You draw Fire Bolt."
@@ -378,5 +384,6 @@ func game_log(message: String, kind: String = "", args: Dictionary = {}) -> void
 		return
 	if log_mute:
 		test_log.append(text)
+		test_log_keys.append(message)
 		return
 	emit_event({"type": "log", "text": text, "kind": kind})

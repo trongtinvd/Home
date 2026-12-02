@@ -60,6 +60,14 @@ func load_card(card: Dictionary) -> void:
 	render()
 
 
+## The card being designed as {name, glyphs} (a copy), or {} while the chain is empty.
+## An empty name stays "" here; callers pick a default.  (JS: currentCard in saved.js)
+func current_card() -> Dictionary:
+	if design.is_empty():
+		return {}
+	return {"name": _name_edit.text.strip_edges(), "glyphs": Glyphs.clone(design)}
+
+
 ## Clear button.  (JS: #clearChain)
 func clear() -> void:
 	design = []

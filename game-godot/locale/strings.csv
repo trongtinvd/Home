@@ -280,3 +280,43 @@ CHAIN_DRAG_TOOLTIP,{desc}\n(drag to reorder)
 CHAIN_REMOVE_TOOLTIP,Remove
 CHAIN_ERROR,✖ {text}
 CHAIN_WARNING,⚠ {text}
+BTN_TO_HAND,To hand
+BTN_TO_DECK,To deck
+BTN_EDIT,Edit
+SAVED_ILLEGAL,ILLEGAL
+SAVED_ILLEGAL_TOOLTIP,Illegal card: press Edit and fix it first
+SAVED_DELETE_TOOLTIP,Delete saved card
+SAVED_EXPORT_TOOLTIP,Save this card as a .json file
+SAVED_EDIT_TOOLTIP,Load this card into the designer
+CARD_UNNAMED,(unnamed)
+DIALOG_EXPORT_TITLE,Export cards
+DIALOG_IMPORT_TITLE,Import cards
+DIALOG_JSON_FILES,Glyphcast cards
+LOG_ADD_GLYPH_FIRST,Add at least one glyph first.
+LOG_SAVED,"Saved ""{card}""."
+LOG_SAVE_FAILED,Could not save: the saved cards file can't be written.
+LOG_NOTHING_TO_EXPORT,Nothing to export.
+LOG_EXPORTED_ONE,Exported 1 card to {file}.
+LOG_EXPORTED_MANY,Exported {n} cards to {file}.
+LOG_EXPORT_FAILED,Export failed: could not write {file}.
+LOG_IMPORT_FAILED,Import of {file} failed: {error}.
+IMPORT_ERR_JSON,not valid JSON
+IMPORT_ERR_NO_CARDS,no cards found
+IMPORT_ERR_READ,the file could not be read
+IMPORT_ERR_WRITE,the saved cards file can't be written
+LOG_IMPORT_NONE,Import of {file}: no valid cards.
+LOG_IMPORT_NONE_SKIPPED,Import of {file}: no valid cards ({skipped} skipped).
+LOG_IMPORTED_ONE,Imported 1 card from {file}{skipped}.
+LOG_IMPORTED_MANY,Imported {n} cards from {file}{skipped}.
+IMPORT_SKIPPED, ({n} skipped)
+EXPORT_HEADER,Glyphcast cards ({n})
+EXPORT_HELP,Cards play top to bottom; indented nodes are inputs of the node above them.
+EXPORT_CARD,Card: {name}
+EXPORT_ILLEGAL,  [ILLEGAL]
+EXPORT_INPUT,{role} ← {node}
+EXPORT_PARAM,{label}: {value}
+EXPORT_NODES_USED,Nodes used:
+EXPORT_NODE_LINE,- {node} [{cat}]: {desc}
+TESTS_SUMMARY,{passed} / {total} passed
+LOG_TESTS_DONE,Tests: {passed}/{total} passed.
+LOG_TESTS_BUSY,Wait until the play has finished before running the tests.

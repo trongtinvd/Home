@@ -10,6 +10,10 @@ extends Control
 ##   - When a card asks for a target, a "choose" event starts target picking (phase 8).
 ##   - The card designer (phase 9) is its own Node, CardDesigner; new cards it makes go
 ##     through the same action queue ("add_to_hand" / "add_to_deck").
+##   - Saved cards, import and export (phase 10): SavedPanel, another Node; its To hand /
+##     To deck use the same queued actions.
+##   - Run tests (phase 12): TestRunner (res://tests/) runs the rules tests on a
+##     separate board and shows the results in the Tests panel.
 ##
 ## Looks (colors, font sizes) come from themes/main_theme.tres, texts from
 ## locale/strings.csv. This script only decides WHAT is shown.
@@ -28,6 +32,7 @@ var _drop_targets := {}
 var _player := EventPlayer.new()
 var _menu := TargetMenu.new()
 var _designer := CardDesigner.new()
+var _saved := SavedPanel.new()
 ## The stack bar's chips, in a flow container so a long card wraps instead of widening the page.
 var _stack_chips := HFlowContainer.new()
 ## The last snapshot shown (Game.snapshot()).
@@ -41,6 +46,7 @@ var _request: TargetRequest = null
 func _ready() -> void:
 	add_child(_player)
 	add_child(_designer)
+	add_child(_saved)
 	add_child(_menu)  # added last, so it is drawn on top of everything
 	_player.event_played.connect(_on_event_played)
 	_player.pending_changed.connect(_refresh)
@@ -55,6 +61,10 @@ func _ready() -> void:
 	_designer.setup(%CardName, %Chain, %DesignError, %AddHandButton, %AddDeckButton,
 			%ClearChainButton, %Palette)
 	_designer.add_requested.connect(_on_design_add_requested)
+	_saved.setup(%SavedList, %SaveCardButton, %ExportCardButton, %ImportButton, %ExportAllButton, _designer)
+	_saved.add_requested.connect(_on_design_add_requested)  # To hand / To deck: same as the designer's buttons
+	_saved.edit_requested.connect(_designer.load_card)
+	%RunTestsButton.pressed.connect(run_tests)
 
 	# Every button just queues an action (see _do). bind() adds the action type as argument.
 	%DeckPile.pressed.connect(_do.bind("draw_top"))
@@ -497,6 +507,54 @@ func _open_menu(view: BoardObjectView, keys: Array[String]) -> void:
 		entries.append([k, text if k == own else tr("ATTACHMENT").format({"name": text})])
 	var rect := view.get_global_rect()
 	_menu.open(tr("TARGET_MENU_TITLE"), entries, Vector2(rect.end.x + 4, rect.position.y))
+
+
+# ---------- tests (phase 12) ----------
+
+## Run tests button: run every test in res://tests/ and list the results, failures first.
+## The tests play on their own board and hand (TestRunner swaps Game's state out and back
+## in), so what you were doing is still there afterwards.  (JS: runTests in runner.js)
+## Returns the results, so the headless runner (tests/run_tests.gd) can use it too.
+func run_tests() -> Array:
+	if _player.is_busy() or not _player.pending_actions().is_empty():
+		Game.game_log("LOG_TESTS_BUSY", "dim")
+		return []
+	%RunTestsButton.disabled = true
+	var runner: TestRunner = load("res://tests/test_runner.gd").new()
+	var results: Array = await runner.run_all({"designer": _designer, "saved": _saved})
+	%RunTestsButton.disabled = false
+	_saved.render()  # the saved-card tests used a scratch file; show the real list again
+
+	var passed := results.filter(func(r): return r.ok).size()
+	%TestSummary.text = tr("TESTS_SUMMARY").format({"passed": passed, "total": results.size()})
+	%TestSummary.theme_type_variation = &"TestSummaryOk" if passed == results.size() else &"TestSummaryFail"
+	_clear(%TestList)
+	# Failures first, otherwise in run order. (Not sort_custom: Godot's sort isn't stable,
+	# it would shuffle the passed tests.)
+	var sorted := results.filter(func(r): return not r.ok) + results.filter(func(r): return r.ok)
+	for r in sorted:
+		var row := HFlowContainer.new()
+		var mark := Label.new()
+		mark.text = "✔" if r.ok else "✖"
+		mark.theme_type_variation = &"TestPass" if r.ok else &"TestFail"
+		row.add_child(mark)
+		var test_name := Label.new()
+		test_name.text = r.name
+		test_name.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED  # test names are plain English
+		test_name.theme_type_variation = &"TestMessage" if r.ok else &"TestFail"
+		row.add_child(test_name)
+		if r.message != "":
+			var msg := Label.new()
+			msg.text = "— " + r.message
+			msg.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+			msg.theme_type_variation = &"TestMessage"
+			msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			msg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(msg)
+		%TestList.add_child(row)
+	Game.game_log("LOG_TESTS_DONE", "good" if passed == results.size() else "hit",
+			{"passed": passed, "total": results.size()})
+	return results
 
 
 # ---------- reset ----------

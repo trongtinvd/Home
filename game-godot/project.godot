@@ -10,7 +10,7 @@ config_version=5
 
 [application]
 
-config/name="game-godot"
+config/name="Glyphcast"
 run/main_scene="uid://baqotdcpwol1b"
 config/features=PackedStringArray("4.6", "Forward Plus")
 config/icon="res://icon.svg"

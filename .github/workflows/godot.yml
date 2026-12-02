@@ -1,0 +1,77 @@
+# Godot port (game-godot/): run the tests, then export Windows, Linux and Web builds.
+# The builds are attached to each run as artifacts (Actions tab → the run → Artifacts).
+# Runs when something in game-godot/ changes on main, on pull requests, or by hand.
+name: Godot tests and builds
+
+on:
+  push:
+    branches: ["main"]
+    paths: ["game-godot/**", ".github/workflows/godot.yml"]
+  pull_request:
+    paths: ["game-godot/**", ".github/workflows/godot.yml"]
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: "4.6"
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Godot + export templates are ~1.3 GB to download: keep them between runs.
+      - name: Cache Godot
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-stable-linux-windows-web
+
+      - name: Download Godot and export templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          templates=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p ~/godot "$templates"
+          curl -sSL -o /tmp/godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          mv /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 ~/godot/godot
+          curl -sSL -o /tmp/templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -joq /tmp/templates.tpz templates/version.txt templates/linux_release.x86_64 \
+            templates/windows_release_x86_64.exe templates/web_nothreads_release.zip -d "$templates"
+          rm /tmp/godot.zip /tmp/templates.tpz
+
+      # A fresh checkout has no .godot/ folder: import once (also builds the translation file).
+      - name: Import the project
+        run: timeout 300 ~/godot/godot --headless --path game-godot --import
+
+      - name: Run tests
+        run: timeout 300 ~/godot/godot --headless --path game-godot -s res://tests/run_tests.gd
+
+      # Paths come from game-godot/export_presets.cfg (../builds/...). Godot doesn't create them.
+      - name: Export builds
+        run: |
+          mkdir -p builds/windows builds/linux builds/web
+          for preset in Windows Linux Web; do
+            timeout 300 ~/godot/godot --headless --path game-godot --export-release "$preset"
+          done
+          test -f builds/windows/Glyphcast.exe
+          test -f builds/linux/Glyphcast.x86_64
+          test -f builds/web/index.html
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glyphcast-windows
+          path: builds/windows/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glyphcast-linux
+          path: builds/linux/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glyphcast-web
+          path: builds/web/

@@ -1,11 +1,11 @@
 class_name BoardObject
 extends RefCounted
 ## Anything that can sit on a zone: a unit, an item (sword), a zone effect (fire)...
-## This is pure game data: no nodes, no drawing. The UI draws it with a view scene
-## (see scripts/ui/board/zone_view.gd), so the rules engine and tests never need a screen.
+## This is pure game data: no nodes, no drawing. The board draws it in 3D
+## (scripts/board3d/object_piece_3d.gd), so the rules engine and tests never need a screen.
 ##
 ## Subclasses: Unit (unit.gd). Later e.g. Item, ZoneEffect: `extends BoardObject`,
-## override kind(), and (optionally) give it its own view scene.
+## override kind(), and (optionally) give it its own models in the BoardTheme.
 ##
 ## A zone can hold many objects (Zone.objects), and an object can carry other objects
 ## (attachments): a sword on a unit, two pilot units inside a robot.
@@ -45,7 +45,7 @@ func _init(object_name := "") -> void:
 	name = object_name
 
 
-## What kind of object this is. Views are chosen by this (zone_view.gd VIEW_SCENES).
+## What kind of object this is. The 3D piece picks its look by this (ObjectPiece3D).
 func kind() -> StringName:
 	return &"object"
 

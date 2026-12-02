@@ -28,6 +28,8 @@ var double_click_enabled := false
 var drag_source := ""
 ## True while this card's move is still waiting in the action queue (drawn faded).
 var pending := false
+## Small card (hand): no chips, just the name and the glyph count. The Inspector shows the rest.
+var compact := false
 
 
 func _ready() -> void:
@@ -62,6 +64,14 @@ func show_card(c: Dictionary, number := 0, remove := false, edit := false, doubl
 func set_pending(on: bool) -> void:
 	pending = on
 	modulate.a = 0.5 if on else 1.0
+
+
+## Small card look for the hand tray (see `compact`). The size is set by HandTray.
+func set_compact(on: bool) -> void:
+	compact = on
+	%Chips.visible = not on
+	%CardName.autowrap_mode = TextServer.AUTOWRAP_WORD if on else TextServer.AUTOWRAP_OFF
+	%CardName.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING if on else TextServer.OVERRUN_TRIM_ELLIPSIS
 
 
 ## One Label per glyph, colored by its category. The hover text is the glyph's description.
@@ -117,6 +127,7 @@ func _get_drag_data(at_position: Vector2) -> Variant:
 	preview.add_child(copy)
 	set_drag_preview(preview)  # adds it to the screen, so copy's %nodes are ready now
 	copy.show_card(card)
+	copy.set_compact(compact)
 	modulate.a = 0.4  # fade the original while it's "in the air"
 	return {"type": "card", "card": card, "from": drag_source}
 
@@ -129,7 +140,7 @@ func _notification(what: int) -> void:
 
 
 ## Keep the CardViews in `container` in step with `cards` (same order), the same way
-## ZoneView.show_zone does for board objects: a card that is still there keeps its view
+## ZonePieces3D.show_zone does for board objects: a card that is still there keeps its view
 ## (matched by card_id), new cards get a new view, views of cards that left are freed.
 ## Other children of the container (e.g. an "empty" hint label) are left alone and stay
 ## in front. `configure` is called for every card as configure.call(view, card, index)

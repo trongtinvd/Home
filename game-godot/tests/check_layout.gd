@@ -1,0 +1,360 @@
+extends SceneTree
+## Checks of the 3D board with real mouse events (clicks on 3D pieces, drags, hovers,
+## the view switch), run headless like run_tests.gd:
+##
+##   godot --headless --path game-godot -s res://tests/check_layout.gd
+##
+## Exit code 0 = all passed. Like run_tests.gd it must not name class_names whose scripts
+## use the autoloads (CardView, Board3D...): -s scripts compile before the autoloads exist.
+var main
+var game
+var b3d
+var fails := 0
+const BL := preload("res://scripts/board3d/board_layout.gd")
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func ok(c: bool, msg: String) -> void:
+	print(("  ok    " if c else "  FAIL  ") + msg)
+	if not c: fails += 1
+
+
+func _wait(s: float) -> void:
+	await create_timer(s).timeout
+
+
+## Window position of a canvas point / a control's centre / a 3D point.
+func _win(canvas: Vector2) -> Vector2:
+	return root.get_final_transform() * canvas
+
+
+func _at(c: Control) -> Vector2:
+	return _win(c.get_global_rect().get_center())
+
+
+func _at3(world: Vector3) -> Vector2:
+	return _win(b3d.screen_point(world))
+
+
+func _press(pos: Vector2, pressed: bool, dbl := false, button := MOUSE_BUTTON_LEFT) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	ev.pressed = pressed
+	ev.double_click = dbl
+	ev.position = pos
+	ev.global_position = pos
+	var mask := MOUSE_BUTTON_MASK_LEFT if button == MOUSE_BUTTON_LEFT else MOUSE_BUTTON_MASK_MIDDLE
+	ev.button_mask = mask if pressed else 0
+	root.push_input(ev)
+	await process_frame
+
+
+func _move(from: Vector2, to: Vector2, mask := 0) -> void:
+	var steps := 12
+	var last := from
+	for i in range(1, steps + 1):
+		var p := from.lerp(to, float(i) / steps)
+		var ev := InputEventMouseMotion.new()
+		ev.position = p
+		ev.global_position = p
+		ev.relative = p - last
+		ev.button_mask = mask
+		last = p
+		root.push_input(ev)
+		await process_frame
+
+
+func _drag(p: Vector2, q: Vector2) -> void:
+	await _move(p, p)
+	await _press(p, true)
+	await _move(p, q, MOUSE_BUTTON_MASK_LEFT)
+	await _press(q, false)
+	await _wait(0.05)
+
+
+func _click_at(p: Vector2, dbl := false) -> void:
+	await _move(p, p)
+	await _press(p, true, dbl)
+	await _press(p, false)
+	await _wait(0.05)
+
+
+func _click(c: Control, dbl := false) -> void:
+	await _click_at(_at(c), dbl)
+
+
+## Top of a 3D piece (its click box), on the screen.
+func _piece_at(node: Node3D) -> Vector2:
+	var box: AABB = node.get_meta(&"pick_box")
+	return _at3(node.global_transform * (box.get_center() + Vector3(0, box.size.y / 2, 0)))
+
+
+func _action_at(i: int) -> Vector2:
+	return _piece_at(b3d._actions[i].holder)
+
+
+func _pile_at(id: StringName) -> Vector2:
+	return _piece_at(b3d._piles[id].holder)
+
+
+func _settle() -> void:
+	for i in 60:
+		await _wait(0.03)
+		if not main._player.is_busy() and main._player.pending_actions().is_empty():
+			return
+
+
+func _hand_cards() -> Array:
+	return main.get_node("%HandList").get_children().filter(func(c): return c.has_method("show_card"))
+
+
+func _key(code: Key) -> void:
+	var ev := InputEventKey.new()
+	ev.keycode = code
+	ev.physical_keycode = code
+	ev.pressed = true
+	root.push_input(ev)
+	await process_frame
+	ev = ev.duplicate()
+	ev.pressed = false
+	root.push_input(ev)
+	await process_frame
+
+
+## A legal thing to click while picking: a free legal zone tile, else a legal unit.
+func _legal_target() -> Node3D:
+	for r in 4:
+		for c in 5:
+			if main._legal("zone:%d:%d" % [r, c]) and b3d.zone(r, c).pieces().is_empty():
+				return b3d.tile(r, c)
+	for r in 4:
+		for c in 5:
+			for p in b3d.zone(r, c).pieces():
+				if main._legal("obj:%d" % p.data.object_id):
+					return p.visible_body()
+	return null
+
+
+func _play_bolt() -> void:
+	# Only the bolt in the spell zone (a random sample card there could ask for targets too).
+	for c in game.queue.duplicate():
+		main._do("queue_to_hand", c)
+	await _settle()
+	var glyphs_mod = root.get_node("Glyphs")
+	var card = game.mk("Test bolt", [glyphs_mod.make("magicdmg"), glyphs_mod.make("manual"),
+			glyphs_mod.make("value", {"mode": "num", "num": 1})])
+	main._do("add_to_hand", card)
+	await _settle()
+	main._do("to_queue", card)
+	await _settle()
+	await _click_at(_action_at(0))  # Play
+	for i in 60:
+		await _wait(0.03)
+		if main._request != null: break
+
+
+func _run() -> void:
+	root.size = Vector2i(1600, 900)
+	main = load("res://Main.tscn").instantiate()
+	root.add_child(main)
+	game = root.get_node("Game")
+	game.speed = 5
+	await _wait(0.2)
+	b3d = main._board3d
+
+	# 3D board built, all pieces placeholders (no models in the default theme)
+	ok(b3d.get_child_count() > 30, "3D board has its pieces (%d nodes)" % b3d.get_child_count())
+	ok(b3d.tile(0, 0).get_meta(&"placeholder") == true, "tile is a generated placeholder")
+	ok(not b3d.is_side_view() and b3d.camera.projection == Camera3D.PROJECTION_ORTHOGONAL, "starts in the top-down view")
+	var units := 0
+	for r in 4:
+		for c in 5:
+			units += b3d.zone(r, c).pieces().size()
+	ok(units >= 6, "demo units are 3D pieces (%d)" % units)
+	ok(main.get_node_or_null("%PlayButton") == null and main.get_node_or_null("%Zones") == null, "the 2D board overlay is gone")
+
+	# 2D panels sit at their fixed layout spot (camera independent)
+	var lp: Control = main.get_node("%LeftPanel")
+	var want: Rect2 = b3d.ui_rect(BL.LEFT_PANEL)
+	ok(lp.position.distance_to(want.position) < 1.0 and lp.size.distance_to(want.size) < 1.0, "left panel at its layout rect")
+	var top_tile: Rect2 = b3d.screen_rect(BL.tile_rect(2, 1), 0.13)
+	var ui_tile: Rect2 = b3d.ui_rect(BL.tile_rect(2, 1))
+	ok(top_tile.position.distance_to(ui_tile.position) < 2.0, "top-down camera matches the 2D layout mapping")
+
+	# Draw x3 by clicking the 3D Draw button
+	for i in 3:
+		await _click_at(_action_at(2))
+	await _settle()
+	ok(game.hand.size() == 3, "3D Draw button clicked 3 times (hand %d)" % game.hand.size())
+	ok(not b3d.action_enabled(1), "Skip is disabled when nothing is picked")
+
+	# hand tray raises under the mouse
+	var tray = main.get_node("%MyHandTray")
+	var mid: Vector2 = _win(b3d.ui_rect(tray.rect).get_center())
+	await _move(mid, mid)
+	await _wait(0.5)
+	ok(tray.offset < 0.01, "hand tray raised while hovered (offset %.2f)" % tray.offset)
+
+	# drag the first hand card onto the spell zone
+	var cards := _hand_cards()
+	var first_id = cards[0].card.card_id
+	await _drag(_at(cards[0]), _at(main.get_node("%SpellZone")))
+	await _settle()
+	ok(game.queue.size() == 1 and game.queue[0].card_id == first_id, "drag hand card -> spell zone (queue %d)" % game.queue.size())
+
+	# hand card onto the 3D deck pile. Headless, Godot gives _can_drop_data the mouse
+	# position (0, 0), so the drop target is checked at the pile's screen point directly.
+	var input = main._board_input
+	cards = _hand_cards()
+	var second = cards[0].card
+	var data := {"type": "card", "card": second, "from": "hand"}
+	ok(input.can_drop_at(b3d.screen_point(b3d._piles[&"my_deck"].holder.global_position), data), "deck pile accepts a hand card")
+	ok(not input.can_drop_at(b3d.screen_point(b3d.tile(2, 2).global_position), data), "a tile does not")
+	input._drop_data(Vector2.ZERO, data)
+	await _settle()
+	ok(game.deck.back().card_id == second.card_id, "drop on deck pile = top of deck")
+	ok(b3d.pile_count(&"my_deck") == str(game.deck.size()), "3D pile count shows the deck size")
+
+	# mouse away: tray sinks
+	var far := _win(Vector2(800, 430))
+	await _move(far, far)
+	await _wait(0.6)
+	ok(tray.offset > 1.3, "hand tray sinks when the mouse leaves (offset %.2f)" % tray.offset)
+
+	# hover a unit -> inspector; tooltip of a tile
+	var piece = b3d.zone(0, 1).pieces()[0]
+	await _move(_piece_at(piece.visible_body()), _piece_at(piece.visible_body()))
+	ok(main.get_node("%InspectName").text == piece.data.name, "hovering a 3D unit fills the Inspector (%s)" % main.get_node("%InspectName").text)
+	ok(b3d.hovered().get("type") == "object", "the unit is highlighted")
+	ok(input._get_tooltip(b3d.screen_point(b3d.tile(3, 0).global_position)).contains(":"), "tile tooltip")
+
+	# click the deck pile -> drawer; double-click the top entry -> hand
+	await _click_at(_pile_at(&"my_deck"))
+	await _wait(0.3)
+	ok(main.get_node("%DeckDrawer").visible, "3D deck pile click opens its drawer")
+	var entry: Control = main.get_node("%DeckList").get_child(0)
+	var hand_before: int = game.hand.size()
+	await _click(entry, true)
+	await _settle()
+	ok(game.hand.size() == hand_before + 1, "double-click deck entry takes the card")
+	await _click_at(_pile_at(&"my_deck"))
+	ok(not main.get_node("%DeckDrawer").visible, "second click closes the drawer")
+	await _click_at(_pile_at(&"opp_exile"))
+	ok(main.get_node("%EmptyDrawer").visible, "unused pile opens the empty drawer")
+	main._close_drawer()
+
+	# targeting in the top-down view
+	await _play_bolt()
+	ok(main._request != null, "3D Play button: play asks for a target")
+	ok(b3d.action_enabled(1), "Skip is enabled while picking")
+	var marked := 0
+	for r in 4:
+		for c in 5:
+			if b3d._tile_mode[r][c] != 0: marked += 1
+	ok(marked > 0, "3D tiles are marked while picking (%d)" % marked)
+	main.get_node("%LeftPanel").flip()
+	main.get_node("%RightPanel").flip()
+	await _wait(0.4)
+	ok(main._request != null, "flipping panels does not interrupt the pick")
+	var target := _legal_target()
+	ok(target != null, "found something legal to click")
+	await _click_at(_piece_at(target))
+	await _settle()
+	ok(main._request == null, "click on the 3D board answered the pick")
+	ok(not b3d.action_enabled(1), "Skip disabled again")
+	var unmarked := true
+	for r in 4:
+		for c in 5:
+			if b3d._tile_mode[r][c] != 0: unmarked = false
+	ok(unmarked, "3D tile marks cleared after the pick")
+	ok(game.queue.is_empty(), "the card resolved")
+
+	# ---- side view ----
+	var panel_before: Rect2 = lp.get_rect()
+	await _click(main.get_node("%ViewToggle"))
+	ok(b3d.is_side_view() and b3d.camera.projection == Camera3D.PROJECTION_PERSPECTIVE, "corner button -> side view")
+	ok(main.get_node("%ViewToggle").text == "BTN_VIEW_TOP", "button now offers the top-down view")
+	ok(lp.get_rect() == panel_before, "panels don't move with the camera")
+	piece = b3d.zone(0, 1).pieces()[0]
+	ok(piece.get_node("Figure").visible and not piece.get_node("Token").visible, "units stand as figures")
+	ok(not b3d._trays.me.visible, "my 3D tray hidden (the 2D hand stays)")
+
+	# tilt with the middle mouse button
+	var pitch: float = b3d.side_pitch
+	var p0 := _win(Vector2(800, 300))
+	await _move(p0, p0)
+	await _press(p0, true, false, MOUSE_BUTTON_MIDDLE)
+	await _move(p0, p0 + Vector2(0, 80), MOUSE_BUTTON_MASK_MIDDLE)
+	await _press(p0 + Vector2(0, 80), false, false, MOUSE_BUTTON_MIDDLE)
+	ok(b3d.side_pitch > pitch + 5, "middle drag tilts the camera (%.0f -> %.0f)" % [pitch, b3d.side_pitch])
+	b3d.side_pitch = pitch
+	b3d._apply_camera()
+
+	# clicks work in the side view: Draw, then a pick on a figure
+	var hand_n: int = game.hand.size()
+	await _click_at(_action_at(2))
+	await _settle()
+	ok(game.hand.size() == hand_n + 1, "Draw button works in the side view")
+	await _play_bolt()
+	ok(main._request != null, "Play works in the side view")
+	target = _legal_target()
+	await _click_at(_piece_at(target))
+	await _settle()
+	ok(main._request == null and game.queue.is_empty(), "pick by clicking in the side view")
+	await _click_at(_pile_at(&"my_grave"))
+	ok(main.get_node("%GraveDrawer").visible, "3D grave pile opens its drawer in the side view")
+	main._close_drawer()
+
+	# V switches back
+	await _move(p0, p0)
+	await _key(KEY_V)
+	ok(not b3d.is_side_view(), "V key -> top-down view")
+	ok(piece.get_node("Token").visible, "units are tokens again")
+
+	# Other toggle
+	await _click(main.get_node("%OtherToggle"))
+	ok(main.get_node("%OtherPanel").visible and not tray.visible, "Other side shows, hand hidden")
+	await _click(main.get_node("%OtherToggle"))
+	ok(not main.get_node("%OtherPanel").visible and tray.visible, "Hand side back")
+
+	# Run tests button (3D) runs and comes back enabled
+	await _click_at(_action_at(4))
+	for i in 200:
+		await _wait(0.05)
+		if b3d.action_enabled(4): break
+	ok(main.get_node("%TestSummary").text != "" and b3d.action_enabled(4), "3D Run tests button: %s" % main.get_node("%TestSummary").text)
+
+	# theme fallback: bad path -> placeholder; real scene -> model
+	var BT = load("res://scripts/board3d/board_theme.gd")
+	var BP = load("res://scripts/board3d/board_pieces.gd")
+	var th = BT.new()
+	th.zone_tile = "res://does/not/exist.glb"
+	var p3 = BP.make(th, &"zone_tile", Vector3(1, 1, 1), Color.RED)
+	ok(p3.get_meta(&"placeholder") == true, "missing model -> placeholder")
+	p3.free()
+	th.zone_tile = "res://icon.svg"
+	p3 = BP.make(th, &"zone_tile", Vector3(1, 1, 1), Color.RED)
+	ok(p3.get_meta(&"placeholder") == true, "non-scene file -> placeholder")
+	p3.free()
+	var model := Node3D.new()
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = BoxMesh.new()
+	model.add_child(mesh)
+	mesh.owner = model
+	var packed := PackedScene.new()
+	packed.pack(model)
+	model.free()
+	ResourceSaver.save(packed, "user://check_layout_model.tscn")
+	th.zone_tile = "user://check_layout_model.tscn"
+	p3 = BP.make(th, &"zone_tile", Vector3(1, 1, 1), Color.RED)
+	ok(p3.get_meta(&"placeholder") == false, "a real 3D scene is used as the model")
+	p3.free()
+	packed = null  # let go of the test scene before quitting (else Godot reports a leak)
+
+	print("UI checks: %d failed" % fails)
+	main.queue_free()
+	await process_frame
+	quit(0 if fails == 0 else 1)

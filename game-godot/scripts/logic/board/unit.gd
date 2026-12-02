@@ -1,7 +1,7 @@
 class_name Unit
 extends BoardObject
 ## A creature on the board. Created by spells (Summon) or spawned by the game stage
-## (Game.reset_board). Its view is scenes/board/unit_view.tscn.
+## (Game.reset_board). Drawn by ObjectPiece3D (token top-down, figure in the side view).
 ##   (JS: the {name, atk, hp, max, sh} objects in S.board)
 
 # Each stat has a setter: assigning it (unit.hp -= 3) also emits `changed`.

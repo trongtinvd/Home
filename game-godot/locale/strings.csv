@@ -57,7 +57,7 @@ SAVED_EMPTY,No saved cards yet. Design one and press Save card.
 LOG_TITLE,Log
 TESTS_TITLE,Tests
 BTN_RUN_TESTS,▶ Run tests
-LOG_READY,Sandbox ready. Your deck has {n} sample cards: click it to draw.
+LOG_READY,Sandbox ready. Your deck has {n} sample cards: press Draw on the action strip.
 LOG_DECK_EMPTY,Your deck is empty.
 LOG_HAND_FULL,Hand is full ({max}).
 LOG_DRAW,You draw {card}.
@@ -320,3 +320,46 @@ EXPORT_NODE_LINE,- {node} [{cat}]: {desc}
 TESTS_SUMMARY,{passed} / {total} passed
 LOG_TESTS_DONE,Tests: {passed}/{total} passed.
 LOG_TESTS_BUSY,Wait until the play has finished before running the tests.
+SPELLS_TITLE,Spells
+BTN_SHOW_LOG,Log ⇄
+BTN_SHOW_SPELLS,Spells ⇄
+BTN_SHOW_BUILDER,Builder ⇄
+BTN_SHOW_INSPECTOR,Inspector ⇄
+FLIP_TOOLTIP,Flip the panel over (the game keeps playing)
+INSPECTOR_TITLE,Inspector
+INSPECT_NOTHING,—
+INSPECT_HINT,Rest the mouse on a card or a unit to see it here.
+INSPECT_ART,art
+INSPECT_TYPE_SPELL,Spell · {n} glyphs
+INSPECT_GLYPH_LINE,{label}: {text}
+INSPECT_TYPE_UNIT,Unit
+INSPECT_TYPE_OBJECT,Object ({kind})
+INSPECT_UNIT_STATS,⚔ {power}   ♥ {hp}/{max}   🛡 {shield}
+CARD_FRAME,Card frame
+FRAME_SIMPLE_SPELL,Simple spell
+FRAME_TOOLTIP,More card frames (creature...) come later.
+OTHER_TAB_SAVED,Saved cards
+OTHER_TAB_TESTS,Tests
+OTHER_TAB_SETTINGS,Settings
+TESTS_NOT_RUN,Press Run tests on the action strip.
+BTN_SHOW_OTHER,Other ▴
+BTN_SHOW_HAND,Hand ▾
+OTHER_TOGGLE_TOOLTIP,"Turn the hand tray over: saved cards, test results, settings"
+OPP_HAND_TITLE,Opp hand
+OPP_HAND_EMPTY,The opponent has no hand yet.
+PILE_MY_DECK,My deck
+PILE_MY_GRAVE,My grave
+PILE_MY_EXILE,My exile
+PILE_MY_EXTRA,My extra
+PILE_OPP_DECK,Opp deck
+PILE_OPP_GRAVE,Opp grave
+PILE_OPP_EXILE,Opp exile
+PILE_OPP_EXTRA,Opp extra
+PILE_TOOLTIP,Click to open or close this pile
+PILE_NOT_USED,Nothing uses this pile yet. Cards will be able to send things here later.
+DRAWER_CLOSE_TOOLTIP,Close
+DECK_DRAWER_HINT,"Double-click a card to take it into your hand. Drop a hand card on the deck pile to put it on top."
+VIEW_TITLE,Camera
+BTN_VIEW_SIDE,Side view
+BTN_VIEW_TOP,Top-down view
+VIEW_TOGGLE_TOOLTIP,"Switch between the top-down view and the side view (V). In the side view, hold the middle mouse button and drag up or down to tilt the camera."

@@ -15,19 +15,36 @@ extends Control
 ##   - Run tests (phase 12): TestRunner (res://tests/) runs the rules tests on a
 ##     separate board and shows the results in the Tests panel.
 ##
+##   - New layout (2026-12-03): the board is 3D (Board3D, scripts/board3d/), drawn from a
+##     BoardTheme with generated placeholders where no model exists.
+##     Left panel: Spells <-> Log (FlipPanel). Right panel: Inspector <-> Builder.
+##     Piles open drawers over their row. The hand tray sinks when the mouse is away
+##     (HandTray); its "Other" side holds saved cards, test results and settings.
+##   - All 3D (2026-12-03, later): the 2D board overlay is gone. Units, piles, player
+##     plates and the action strip (Play, Skip, Draw, Reset board, Run tests) are 3D
+##     pieces, clicked through BoardInput (a see-through Control that asks Board3D.pick()
+##     what is under the mouse). Only the panels, the hand / Other tray and the drawers
+##     are 2D, placed by _layout() with Board3D.ui_rect().
+##     Two views: top-down (default) and side, switched with the corner button or V.
+##
 ## Looks (colors, font sizes) come from themes/main_theme.tres, texts from
-## locale/strings.csv. This script only decides WHAT is shown.
+## locale/strings.csv, 3D models from the BoardTheme. This script only decides WHAT is shown.
 
-## The zone scene, loaded once when this script loads. instantiate() makes a copy of it.
-const ZoneScene := preload("res://scenes/board/zone_view.tscn")
 const CardScene := preload("res://scenes/cards/card_view.tscn")
 ## ms per animation step for the Speed options Fast / Normal / Slow.  (JS: #speedSel)
 const SPEEDS := [120, 350, 750]
 
-## _zone_views[row][col] = the ZoneView node for that zone.
-var _zone_views: Array = []
-## Panels a card can be dropped on: panel -> its drop handler.  (phase 6)
+## The action strip buttons, left to right (Board3D.set_action / BoardInput.action_pressed).
+enum Action { PLAY, SKIP, DRAW, RESET, TESTS }
+## Panels a card can be dropped on: panel -> [its drop handler, its normal theme variation].  (phase 6)
 var _drop_targets := {}
+
+## The 3D board under everything, and the mouse on it.
+var _board3d := Board3D.new()
+var _board_input := BoardInput.new()
+var _inspector := Inspector.new()
+## The pile whose drawer is open, or &"".
+var _open_drawer: StringName = &""
 
 var _player := EventPlayer.new()
 var _menu := TargetMenu.new()
@@ -44,7 +61,12 @@ var _request: TargetRequest = null
 
 
 func _ready() -> void:
+	add_child(_board3d)  # 3D: drawn behind every Control of this screen
+	add_child(_board_input)
+	move_child(_board_input, 0)  # first Control = under all panels: they get the mouse first
+	_board_input.board = _board3d
 	add_child(_player)
+	add_child(_inspector)
 	add_child(_designer)
 	add_child(_saved)
 	add_child(_menu)  # added last, so it is drawn on top of everything
@@ -56,59 +78,109 @@ func _ready() -> void:
 	_stack_chips.add_theme_constant_override(&"v_separation", 6)
 	%StackChips.add_child(_stack_chips)
 
-	_build_board()
+	_connect_board()
 	_setup_drop_targets()
+	_inspector.setup(%InspectName, %InspectType, %InspectStats, %InspectChips, %InspectLines, %InspectHint)
+	%MyHandTray.board = _board3d
 	_designer.setup(%CardName, %Chain, %DesignError, %AddHandButton, %AddDeckButton,
 			%ClearChainButton, %Palette)
 	_designer.add_requested.connect(_on_design_add_requested)
 	_saved.setup(%SavedList, %SaveCardButton, %ExportCardButton, %ImportButton, %ExportAllButton, _designer)
 	_saved.add_requested.connect(_on_design_add_requested)  # To hand / To deck: same as the designer's buttons
 	_saved.edit_requested.connect(_designer.load_card)
-	%RunTestsButton.pressed.connect(run_tests)
 
 	# Every button just queues an action (see _do). bind() adds the action type as argument.
-	%DeckPile.pressed.connect(_do.bind("draw_top"))
-	%DrawButton.pressed.connect(_do.bind("draw_top"))
 	%ShuffleButton.pressed.connect(_do.bind("shuffle_deck"))
 	%DeckResetButton.pressed.connect(_do.bind("reset_deck"))
 	%GraveyardBackButton.pressed.connect(_do.bind("gy_to_hand"))
-	%PlayButton.pressed.connect(_do.bind("play"))
-	%ResetButton.pressed.connect(_on_reset_pressed)
-	%SkipButton.pressed.connect(_pick.bind(""))
-	%OpponentFace.pressed.connect(_on_face_pressed)
-	%MyFace.pressed.connect(_on_face_pressed)
 	%SpeedSelect.item_selected.connect(func(i: int): Game.speed = SPEEDS[i])
 	Game.speed = SPEEDS[%SpeedSelect.selected]
+
+	# Flip panels and the Other side of the hand tray: only the screen changes, never Game.
+	%ShowLogButton.pressed.connect(%LeftPanel.flip)
+	%ShowSpellsButton.pressed.connect(%LeftPanel.flip)
+	%ShowBuilderButton.pressed.connect(%RightPanel.flip)
+	%ShowInspectorButton.pressed.connect(%RightPanel.flip)
+	%OtherToggle.pressed.connect(func(): _show_other(not %OtherPanel.visible))
+	for i in 3:
+		%OtherTabs.set_tab_title(i, ["OTHER_TAB_SAVED", "OTHER_TAB_TESTS", "OTHER_TAB_SETTINGS"][i])
+	for drawer: Control in [%DeckDrawer, %GraveDrawer, %EmptyDrawer]:
+		drawer.get_node("Margin/VBox/Header/Close").pressed.connect(_close_drawer)
+
+	%ViewToggle.pressed.connect(_board3d.toggle_view)
+	_board3d.view_changed.connect(_on_view_changed)
+	_on_view_changed(false)
+
+	get_viewport().size_changed.connect(_layout)
+	_layout()
 
 	_state = Game.snapshot()  # Game made its first snapshots before this screen existed
 	_refresh()
 	Game.game_log("LOG_READY", "sys", {"n": Game.deck.size()})
 
 
-## Build the board ONCE: per row, a row label + 5 zones (the GridContainer has 6 columns,
-## so it wraps to the next row by itself). _refresh() only updates what the zones show.
-func _build_board() -> void:
-	for r in Game.ROWS:
-		var label := Label.new()
-		label.text = Game.NAMES[r]  # a translation key: Labels translate their text by themselves
-		label.theme_type_variation = &"RowLabel"
-		label.custom_minimum_size = Vector2(90, 0)
-		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		label.size_flags_vertical = Control.SIZE_FILL
-		%Board.add_child(label)
+## The 3D board's clicks and the action strip buttons.
+func _connect_board() -> void:
+	_board_input.tile_pressed.connect(_on_zone_pressed)
+	_board_input.object_pressed.connect(_on_object_pressed)
+	_board_input.object_hovered.connect(_on_object_hovered)
+	_board_input.pile_pressed.connect(_toggle_drawer)
+	_board_input.plate_pressed.connect(_on_face_pressed)
+	_board_input.action_pressed.connect(_on_action_pressed)
+	_board_input.card_dropped.connect(func(_pile: StringName, card: Dictionary): _do("hand_to_deck_top", card))
+	_board3d.set_action(Action.PLAY, "BTN_PLAY", false)
+	_board3d.set_action(Action.SKIP, "BTN_SKIP_TARGET", false)
+	_board3d.set_action(Action.DRAW, "BTN_DRAW", true)
+	_board3d.set_action(Action.RESET, "BTN_RESET_BOARD", true)
+	_board3d.set_action(Action.TESTS, "BTN_RUN_TESTS", true)
 
-		var row_views := []
-		for c in Game.COLS:
-			var view: ZoneView = ZoneScene.instantiate()
-			view.row = r  # set before add_child: the view's _ready() uses row for its look
-			view.col = c
-			view.pressed.connect(_on_zone_pressed)
-			view.object_pressed.connect(_on_object_pressed.bind(r, c))
-			view.object_hovered.connect(_on_object_hovered)
-			%Board.add_child(view)  # _ready() of the view runs here
-			row_views.append(view)
-		_zone_views.append(row_views)
+
+## An action strip button was clicked (disabled ones do nothing).
+func _on_action_pressed(i: int) -> void:
+	if not _board3d.action_enabled(i):
+		return
+	_board3d.press_action(i)
+	match i:
+		Action.PLAY: _do("play")
+		Action.SKIP: _pick("")
+		Action.DRAW: _do("draw_top")
+		Action.RESET: _on_reset_pressed()
+		Action.TESTS: run_tests()
+
+
+## V (input action "toggle_view") switches the camera too. _unhandled_input: a V typed
+## into the card name field is used by the field and never gets here.
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"toggle_view"):
+		_board3d.toggle_view()
+		get_viewport().set_input_as_handled()
+
+
+func _on_view_changed(side: bool) -> void:
+	%ViewToggle.text = "BTN_VIEW_TOP" if side else "BTN_VIEW_SIDE"
+	_menu.close()
+
+
+## Put every 2D panel at its spot of the layout. Runs at start and whenever the window
+## size changes. BoardLayout has the numbers, Board3D.ui_rect turns them into screen
+## rectangles (the same in both views: the panels don't move with the camera).
+func _layout() -> void:
+	if not is_inside_tree():
+		return
+	_put(%MyCorner, BoardLayout.MY_CORNER)
+	_put(%ViewCorner, BoardLayout.OPP_CORNER)
+	_put(%LeftPanel, BoardLayout.LEFT_PANEL)
+	_put(%RightPanel, BoardLayout.RIGHT_PANEL)
+	_put(%OtherPanel, BoardLayout.MY_OTHER)
+	if _open_drawer:
+		_put(_drawer_of(_open_drawer), BoardLayout.drawer_rect(_open_drawer))
+	%MyHandTray.layout()
+
+
+func _put(control: Control, layout_rect: Rect2) -> void:
+	var r := _board3d.ui_rect(layout_rect)
+	control.position = r.position
+	control.size = r.size
 
 
 ## Queue a player action. It runs now, or after the animations that are still playing.
@@ -134,7 +206,7 @@ func _on_event_played(ev: Dictionary) -> void:
 			for k in chips.size():
 				CardView.light_chip(chips[k], k == ev.index)
 		"flash":
-			_zone_views[ev.zone[0]][ev.zone[1]].flash()
+			_board3d.flash_tile(ev.zone[0], ev.zone[1])
 		"choose":
 			_start_targeting(ev.request)
 
@@ -164,10 +236,9 @@ func _show_stack(card: Dictionary, message: String) -> void:
 ## Redraw from the last snapshot, with the queued actions applied on top.  (JS: render())
 func _refresh() -> void:
 	var s := _with_pending(_state)
-	for z in s.zones:
-		_zone_views[z.row][z.col].show_zone(z)
-	for face: PlayerFace in [%OpponentFace, %MyFace]:
-		face.show_player(s.players[face.who])
+	_board3d.show_zones(s.zones)
+	for who in ["opp", "me"]:
+		_board3d.show_player(who, s.players[who])
 	_refresh_cards(s)
 	_apply_target_marks()
 
@@ -214,6 +285,7 @@ func _move(card: Dictionary, from: Array, to: Array) -> void:
 func _refresh_cards(s: Dictionary) -> void:
 	# Hand: full card views, kept in sync (not rebuilt) so they can be dragged.
 	CardView.sync(%HandList, s.hand, CardScene, _configure_hand_card)
+	%MyHandTray.fan()
 	%HandCount.text = tr("COUNT_OF").format({"n": s.hand.size(), "max": Game.HAND_MAX})
 
 	# Spell zone: newest card on top, numbered 1 = resolves first (last in, first out).
@@ -222,8 +294,8 @@ func _refresh_cards(s: Dictionary) -> void:
 	CardView.sync(%SpellList, queue_top_first, CardScene, _configure_queue_card)
 	%SpellList.get_node("SpellEmpty").visible = s.queue.is_empty()  # the hint label inside the list
 	var play_queued := _player.pending_actions().any(func(a): return a.type == "play")
-	%PlayButton.text = "PLAY_QUEUED" if play_queued else "BTN_PLAY"
-	%PlayButton.disabled = s.over or s.queue.is_empty() or play_queued
+	_board3d.set_action(Action.PLAY, "PLAY_QUEUED" if play_queued else "BTN_PLAY",
+			not (s.over or s.queue.is_empty() or play_queued))
 
 	# Graveyard: just names, newest first. Small and not interactive, so simply rebuilt.
 	_clear(%GraveyardList)
@@ -235,9 +307,13 @@ func _refresh_cards(s: Dictionary) -> void:
 		%GraveyardList.add_child(label)
 	%GraveyardCount.text = tr("COUNT").format({"n": s.gy.size()})
 
-	# Deck: the pile button, and the list top card first, numbered.
-	%DeckPile.text = tr("DECK_PILE").format({"n": s.deck.size()})
-	%DeckPile.theme_type_variation = &"DeckPileEmpty" if s.deck.is_empty() else &"DeckPile"
+	# Piles: the count and the height of each 3D stack. Only my deck and graveyard exist
+	# in the rules so far; the other piles stay at 0. The opponent has no hand yet.
+	for id: StringName in BoardLayout.PILES:
+		_board3d.set_pile_count(id, {&"my_deck": s.deck.size(), &"my_grave": s.gy.size()}.get(id, 0))
+	_board3d.set_opp_hand_count(0)
+
+	# Deck drawer: the list, top card first, numbered.
 	%DeckCount.text = tr("COUNT").format({"n": s.deck.size()})
 	_clear(%DeckList)
 	if s.deck.is_empty():
@@ -280,10 +356,12 @@ func _clear(container: Node) -> void:
 ## still in the middle of handling its own click is asking for trouble.
 func _configure_hand_card(view: CardView, card: Dictionary, _i: int) -> void:
 	view.show_card(card, 0, false, true, true, "hand")  # "hand": draggable (phase 6)
+	view.set_compact(true)  # small card: name + glyph count; the Inspector shows the rest
 	view.set_pending(_pending.has(card.card_id))
 	if not view.double_clicked.is_connected(_on_hand_card_double_clicked):
 		view.double_clicked.connect(_on_hand_card_double_clicked, CONNECT_DEFERRED)
 		view.edit_pressed.connect(_on_card_edit_pressed)
+		view.mouse_entered.connect(func(): _inspector.show_card(view.card))
 
 
 func _configure_queue_card(view: CardView, card: Dictionary, i: int) -> void:
@@ -291,6 +369,7 @@ func _configure_queue_card(view: CardView, card: Dictionary, i: int) -> void:
 	view.set_pending(_pending.has(card.card_id))
 	if not view.remove_pressed.is_connected(_on_queue_card_removed):
 		view.remove_pressed.connect(_on_queue_card_removed, CONNECT_DEFERRED)
+		view.mouse_entered.connect(func(): _inspector.show_card(view.card))
 		# Its ✕ button is STOP: let a hand card dropped on it still land in the spell zone.
 		var stops: Array[Control] = []
 		_collect_stop_controls(view, stops)
@@ -332,10 +411,11 @@ func _on_deck_entry_input(event: InputEvent, card: Dictionary) -> void:
 # ---------- drag & drop (phase 6) ----------
 # A card dragged from the hand (CardView._get_drag_data) can be dropped on:
 #   the spell zone -> "to_queue"          (JS: #spellZone drop in dragdrop.js)
-#   the deck panel -> "hand_to_deck_top"  (JS: #deckZone drop in designer.js)
-# SpellZone and DeckPanel are plain PanelContainers in Main.tscn with no script of their
-# own, so instead of giving each a script with _can_drop_data/_drop_data, we FORWARD
-# those calls to functions here with set_drag_forwarding.
+#   my deck pile   -> "hand_to_deck_top"  (JS: #deckZone drop in designer.js)
+# The deck pile is 3D now: BoardInput takes that drop (its card_dropped signal).
+# SpellZone is a plain PanelContainer with no script of its own, so instead of giving
+# it a script with _can_drop_data/_drop_data, we FORWARD those calls to functions here
+# with set_drag_forwarding.
 #
 # How Godot picks the drop target: it starts at the Control under the mouse and asks it
 # "_can_drop_data?". If not, it asks the parent, and so on, but it stops at the first
@@ -344,12 +424,11 @@ func _on_deck_entry_input(event: InputEvent, card: Dictionary) -> void:
 
 func _setup_drop_targets() -> void:
 	_add_drop_target(%SpellZone, _drop_on_spell_zone)
-	_add_drop_target(%DeckPanel, _drop_on_deck)
 	set_process(false)  # _process only runs during a drag (see _notification)
 
 
 func _add_drop_target(panel: Control, on_drop: Callable) -> void:
-	_drop_targets[panel] = on_drop
+	_drop_targets[panel] = [on_drop, panel.theme_type_variation]
 	var controls: Array[Control] = [panel]
 	_collect_stop_controls(panel, controls)
 	for control in controls:
@@ -376,10 +455,6 @@ func _drop_on_spell_zone(_at: Vector2, data: Variant) -> void:
 	_do("to_queue", data.card)
 
 
-func _drop_on_deck(_at: Vector2, data: Variant) -> void:
-	_do("hand_to_deck_top", data.card)
-
-
 ## Highlight the target under the mouse (JS: the "over" class, added on dragover and
 ## removed on dragleave). Godot has no "drag left" callback, so while a drag is going on
 ## we check every frame which target the mouse is over.
@@ -389,7 +464,7 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_DRAG_END:
 		set_process(false)
 		for panel: Control in _drop_targets:
-			panel.theme_type_variation = &""
+			panel.theme_type_variation = _drop_targets[panel][1]
 
 
 func _process(_delta: float) -> void:
@@ -399,21 +474,21 @@ func _process(_delta: float) -> void:
 	for panel: Control in _drop_targets:
 		var over := hovered != null and (hovered == panel or panel.is_ancestor_of(hovered)) \
 				and _can_drop_card(Vector2.ZERO, data)
-		panel.theme_type_variation = &"DropTargetOver" if over else &""
+		panel.theme_type_variation = &"DropTargetOver" if over else _drop_targets[panel][1]
 
 
 # ---------- target picking (phase 8) ----------
 # The rules wait for a pick (Game.choosing). The request lists the keys that may be
-# picked: "zone:r:c", "obj:id", "player:me". We mark those on the board, and turn clicks
-# into keys:
-#   click a player bar / a zone's background   -> that player / zone
-#   click a unit card                           -> the card, or a menu when attached objects
+# picked: "zone:r:c", "obj:id", "player:me". We mark those on the 3D board, and turn
+# clicks (BoardInput) into keys:
+#   click a player plate / a zone tile          -> that player / zone
+#   click a unit                                -> the unit, or a menu when attached objects
 #                                                  can be picked too (or only they can)
-#   mouse onto a card whose attachments only     -> that menu right away
+#   mouse onto a unit whose attachments only     -> that menu right away
 
 func _start_targeting(request: TargetRequest) -> void:
 	_request = request
-	%SkipButton.visible = true
+	_board3d.set_action(Action.SKIP, "BTN_SKIP_TARGET", true)
 	%StackMessage.text = request.prompt
 	%StackMessage.theme_type_variation = &"StackPrompt"
 	_apply_target_marks()
@@ -422,7 +497,7 @@ func _start_targeting(request: TargetRequest) -> void:
 func _end_targeting() -> void:
 	_request = null
 	_menu.close()
-	%SkipButton.visible = false
+	_board3d.set_action(Action.SKIP, "BTN_SKIP_TARGET", false)
 	%StackMessage.theme_type_variation = &"DimLabel"
 	%StackMessage.text = tr("STACK_RESOLVING")
 	_apply_target_marks()
@@ -452,19 +527,22 @@ func _legal_keys(obj: Dictionary) -> Array[String]:
 	return out
 
 
-## Yellow borders on what can be picked, everything else faded. Also clears the marks.
+## Yellow on what can be picked, everything else darkened. Also clears the marks.
 func _apply_target_marks() -> void:
-	for row_views in _zone_views:
-		for zv: ZoneView in row_views:
-			var zone_ok := _legal("zone:%d:%d" % [zv.row, zv.col])
+	for r in Game.ROWS:
+		for c in Game.COLS:
+			var zone_ok := _legal("zone:%d:%d" % [r, c])
+			var pieces := _board3d.zone(r, c).pieces()
 			var any_obj := false
-			for ov in zv.object_views():
-				ov.set_targetable(_legal("obj:%d" % ov.data.object_id))
-				any_obj = any_obj or not _legal_keys(ov.data).is_empty()
-			zv.set_target_marks(zone_ok, _request != null and not zone_ok and not any_obj)
-	for face: PlayerFace in [%OpponentFace, %MyFace]:
-		var ok := _legal("player:" + face.who)
-		face.set_target_marks(ok, _request != null and not ok)
+			for p in pieces:
+				any_obj = any_obj or not _legal_keys(p.data).is_empty()
+			var dim := _request != null and not zone_ok and not any_obj
+			for p in pieces:
+				p.set_mark(1 if _legal("obj:%d" % p.data.object_id) else (2 if dim else 0))
+			_board3d.set_tile_mark(r, c, 1 if zone_ok else (2 if dim else 0))
+	for who in ["opp", "me"]:
+		var ok := _legal("player:" + who)
+		_board3d.set_plate_mark(who, 1 if ok else (2 if _request != null else 0))
 
 
 func _on_zone_pressed(row: int, col: int) -> void:
@@ -478,34 +556,36 @@ func _on_face_pressed(who: String) -> void:
 		_pick("player:" + who)
 
 
-func _on_object_pressed(view: BoardObjectView, row: int, col: int) -> void:
+func _on_object_pressed(piece: ObjectPiece3D) -> void:
 	if _request == null:
 		return
-	var keys := _legal_keys(view.data)
-	var own := "obj:%d" % view.data.object_id
+	var keys := _legal_keys(piece.data)
+	var own := "obj:%d" % piece.data.object_id
 	if keys.is_empty():
-		_on_zone_pressed(row, col)  # nothing on this card can be picked: maybe the zone can
+		_on_zone_pressed(piece.row, piece.col)  # nothing on this unit can be picked: maybe the zone can
 	elif keys == [own]:
 		_pick(own)
 	else:
-		_open_menu(view, keys)
+		_open_menu(piece, keys)
 
 
-func _on_object_hovered(view: BoardObjectView) -> void:
+func _on_object_hovered(piece: ObjectPiece3D) -> void:
+	_inspector.show_object(piece.data)
 	if _request == null:
 		return
-	var keys := _legal_keys(view.data)
-	if keys and not _legal("obj:%d" % view.data.object_id):
-		_open_menu(view, keys)  # only attachments can be picked: show them right away
+	var keys := _legal_keys(piece.data)
+	if keys and not _legal("obj:%d" % piece.data.object_id):
+		_open_menu(piece, keys)  # only attachments can be picked: show them right away
 
 
-func _open_menu(view: BoardObjectView, keys: Array[String]) -> void:
-	var own := "obj:%d" % view.data.object_id
+## The menu opens right of the unit as it is drawn now (token or figure).
+func _open_menu(piece: ObjectPiece3D, keys: Array[String]) -> void:
+	var own := "obj:%d" % piece.data.object_id
 	var entries := []
 	for k in keys:
 		var text: String = _request.labels.get(k, k)
 		entries.append([k, text if k == own else tr("ATTACHMENT").format({"name": text})])
-	var rect := view.get_global_rect()
+	var rect := _board3d.node_screen_rect(piece.visible_body())
 	_menu.open(tr("TARGET_MENU_TITLE"), entries, Vector2(rect.end.x + 4, rect.position.y))
 
 
@@ -519,10 +599,10 @@ func run_tests() -> Array:
 	if _player.is_busy() or not _player.pending_actions().is_empty():
 		Game.game_log("LOG_TESTS_BUSY", "dim")
 		return []
-	%RunTestsButton.disabled = true
+	_board3d.set_action(Action.TESTS, "BTN_RUN_TESTS", false)
 	var runner: TestRunner = load("res://tests/test_runner.gd").new()
 	var results: Array = await runner.run_all({"designer": _designer, "saved": _saved})
-	%RunTestsButton.disabled = false
+	_board3d.set_action(Action.TESTS, "BTN_RUN_TESTS", true)
 	_saved.render()  # the saved-card tests used a scratch file; show the real list again
 
 	var passed := results.filter(func(r): return r.ok).size()
@@ -552,6 +632,8 @@ func run_tests() -> Array:
 			msg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			row.add_child(msg)
 		%TestList.add_child(row)
+	_show_other(true)  # the results are on the Other side of the hand tray
+	%OtherTabs.current_tab = 1
 	Game.game_log("LOG_TESTS_DONE", "good" if passed == results.size() else "hit",
 			{"passed": passed, "total": results.size()})
 	return results
@@ -567,3 +649,49 @@ func _on_reset_pressed() -> void:
 	Game.reset_board()  # its snapshot is shown at once: nothing else is playing now
 	Game.game_log("LOG_BOARD_RESET", "sys")
 	_show_stack({}, "STACK_BOARD_RESET")
+
+
+# ---------- piles, drawers, Other (new layout) ----------
+
+## Which drawer shows a pile: my deck and graveyard have their own (with their buttons),
+## every other pile shares the "nothing uses this yet" drawer.
+func _drawer_of(id: StringName) -> Control:
+	match id:
+		&"my_deck": return %DeckDrawer
+		&"my_grave": return %GraveDrawer
+		_: return %EmptyDrawer
+
+
+## Open a pile's drawer over its board row (one at a time), or close it if it is open.
+## (Clicking a 3D pile: BoardInput.pile_pressed.) The drawer is 2D and sits where the row
+## is in the top-down view, in both views.
+## It grows out of the pile's side of the board (scale.x 0 -> 1, pivot on that edge).
+func _toggle_drawer(id: StringName) -> void:
+	var was := _open_drawer
+	_close_drawer()
+	if was == id:
+		return
+	_open_drawer = id
+	var drawer := _drawer_of(id)
+	if drawer == %EmptyDrawer:
+		%EmptyDrawerTitle.text = "PILE_" + String(id).to_upper()
+	_put(drawer, BoardLayout.drawer_rect(id))
+	drawer.visible = true
+	var from_left: bool = BoardLayout.PILES[id][0] < BoardLayout.BOARD.position.x
+	drawer.pivot_offset = Vector2(0 if from_left else drawer.size.x, drawer.size.y / 2)
+	drawer.scale.x = 0.0
+	create_tween().tween_property(drawer, "scale:x", 1.0, 0.18).set_trans(Tween.TRANS_SINE)
+
+
+func _close_drawer() -> void:
+	_open_drawer = &""
+	for drawer: Control in [%DeckDrawer, %GraveDrawer, %EmptyDrawer]:
+		drawer.visible = false
+
+
+## The Other side of my hand tray: saved cards, test results, settings. It opens over my
+## half of the board; the hand comes back with the same button.
+func _show_other(on: bool) -> void:
+	%OtherPanel.visible = on
+	%MyHandTray.visible = not on
+	%OtherToggle.text = "BTN_SHOW_HAND" if on else "BTN_SHOW_OTHER"

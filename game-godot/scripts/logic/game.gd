@@ -1,12 +1,21 @@
 extends Node
 ## Autoload "Game": the whole game state (port of Game/js/state.js).
-## Logic code changes the data here; the UI never polls it. Instead this node
-## emits signals, and UI scripts that connected to them redraw / print.
-##   changed            -> "something in the state changed, redraw"   (JS: render())
-##   logged(msg, kind)  -> "add a line to the log"                    (JS: log(m, cls))
+## Logic code changes the data here; the UI never polls it and never changes it directly.
+##
+## Since phase 7 the UI learns about changes from ONE ordered stream of events:
+##   signal event(ev)  with ev.type:
+##     "state"          ev.state = snapshot(): everything the screen shows, at this moment
+##     "log"            ev.text, ev.kind: a log line                      (JS: log())
+##     "wait"           ev.time: pause this many steps of `speed` (animations) (JS: sleep())
+##     "stack"          ev.card ({} = none), ev.message: the stack bar      (JS: setStack())
+##     "stack_message"  ev.message: only the stack bar's text
+##     "chip"           ev.index: light up that glyph chip of the resolving card (JS: hi())
+##     "flash"          ev.zone = [row, col]: flash a zone                  (JS: flashCell())
+##     "choose"         ev.request (TargetRequest): the rules wait for a target pick
+## The logic doesn't wait for the UI: a Play resolves at once and the UI replays the
+## events at its own pace (scripts/ui/event_player.gd).
 
-signal changed
-signal logged(message: String, kind: String)
+signal event(ev: Dictionary)
 
 ## Row names, top to bottom, as translation keys (locale/strings.csv). Show with tr(NAMES[r]).  (JS: NAMES)
 const NAMES := ["ROW_OPP_BACK", "ROW_OPP_FRONT", "ROW_MY_FRONT", "ROW_MY_BACK"]
@@ -18,18 +27,27 @@ const QUEUE_MAX := 8
 
 # ---------- state (JS: the S object) ----------
 var board := Board.new(ROWS, COLS)    ## the zones and everything on them (scripts/logic/board/)
-var hp := {"me": START_HP, "opp": START_HP}
-var max_hp := {"me": START_HP, "opp": START_HP}
-var sh := {"me": 0, "opp": 0}          ## shields
+var players := {"me": Player.new("me", START_HP), "opp": Player.new("opp", START_HP)}
 var hand: Array = []                  ## cards in hand: {card_id, name, glyphs}
 var queue: Array = []                 ## spell zone; resolves last in, first out (pop_back)
 var gy: Array = []                    ## graveyard
 var lib: Array = []                   ## card library: {name, glyphs} (no card_id)
 var deck: Array = []                  ## draw pile; the top card is the LAST element
-var busy := false                     ## true while a Play is resolving
+var busy := false                     ## true while a Play is resolving (waiting for a target pick)
 var over := false                     ## true when a player hit 0 HP
 var play_no := 0
-var speed := 350                      ## ms between resolution steps (JS: speed)
+var speed := 350                      ## ms per "wait" step; the UI's event player uses it (JS: speed)
+## Spawn the demo attachments on reset (a pilot in a mech, a sword on the Squire...), to try
+## targeting attached objects. Tests switch this off.
+var demo_attachments := true
+
+## The rules engine (scripts/logic/rules/rules.gd).
+var rules := Rules.new(self)
+## The pick the rules are waiting for, or null.  (JS: targeting)
+var choosing: TargetRequest = null
+## Tests: answers for target prompts, as target keys ("zone:2:0", "obj:5", "player:opp",
+## "" = skip). null = ask the player.  (JS: TEST_PICKS)
+var test_picks: Variant = null
 
 ## Card ids. Called card_id (not uid) so they aren't confused with Godot's resource UIDs.
 var _next_card_id := 1
@@ -47,19 +65,85 @@ func mk(card_name: String, glyphs: Array) -> Dictionary:
 
 
 func _ready() -> void:
-	# The board reports place/remove/attach; pass it on as our own "changed".
-	board.changed.connect(changed.emit)
 	reset_board()
 	reset_deck()
 
 
+# ---------- events for the UI ----------
+
+## Send one event to the UI (see the list at the top).
+func emit_event(ev: Dictionary) -> void:
+	if rules.aborting:
+		return  # a play being thrown away by reset_board: show nothing
+	event.emit(ev)
+
+
+## "The state changed, redraw": sends a snapshot.  (JS: render())
+func state() -> void:
+	emit_event({"type": "state", "state": snapshot()})
+
+
+## A copy of everything the screen shows, made of plain values (Dictionaries, Arrays,
+## numbers, strings). The UI draws only from these. Because it is a copy, the UI can keep
+## showing an older moment while the rules are already further.
+func snapshot() -> Dictionary:
+	return {
+		"zones": board.zones().map(func(z: Zone): return z.snapshot()),  # row by row
+		"players": {"me": players.me.snapshot(), "opp": players.opp.snapshot()},
+		# Cards are never edited after they are made, so copying the lists is enough.
+		"hand": hand.duplicate(), "queue": queue.duplicate(),
+		"gy": gy.duplicate(), "deck": deck.duplicate(),
+		"busy": busy, "over": over,
+	}
+
+
+# ---------- player actions ----------
+
+## Do one player action, described as a Dictionary {type, card?}. The UI sends every
+## action through here (via its action queue), so it can also preview queued ones.
+func run_action(a: Dictionary) -> void:
+	match a.type:
+		"play": play()
+		"draw_top": draw_top()
+		"to_queue": to_queue(a.card)
+		"queue_to_hand": queue_to_hand(a.card)
+		"hand_to_deck_top": hand_to_deck_top(a.card)
+		"take_from_deck": take_from_deck(a.card)
+		"gy_to_hand": gy_to_hand()
+		"shuffle_deck": shuffle_deck()
+		"reset_deck": reset_deck_to_samples()
+
+
+## Play button: resolve the spell zone.  (JS: playAll)
+## A coroutine: if a card asks for a manual target, it pauses there and this call returns;
+## the play continues inside choose_target(). Not awaited here on purpose.
+func play() -> void:
+	rules.play_all()
+
+
+## The player picked a target (key from the request), or skipped (""). The play continues
+## right inside this call.  (JS: choose)
+func choose_target(key: String) -> void:
+	var request := choosing
+	if request == null:
+		return
+	choosing = null
+	request.chosen.emit(key if request.allows(key) else "")
+
+
 # ---------- board ----------
 ## Spawn the stage: empty board plus the sample units.  (JS: resetBoard)
+## Also stops a play that waits for a target pick (its card goes to the graveyard).
 func reset_board() -> void:
+	if choosing:
+		# Answer "skip" with aborting on: the paused play continues right here, but every
+		# step checks `aborting` and returns, and no events or log lines go out meanwhile.
+		# (Just forgetting the request would leave the paused functions in memory forever.)
+		rules.aborting = true
+		choose_target("")
+		rules.aborting = false
 	board.clear()
-	hp = {"me": START_HP, "opp": START_HP}
-	max_hp = {"me": START_HP, "opp": START_HP}
-	sh = {"me": 0, "opp": 0}
+	players = {"me": Player.new("me", START_HP), "opp": Player.new("opp", START_HP)}
 	over = false
 	busy = false
 	play_no = 0
@@ -70,7 +154,20 @@ func reset_board() -> void:
 	board.place(Unit.new("Totem", 4, 8), 0, 2)
 	board.place(Unit.new("Wraith", 5, 7), 0, 4)
 	board.place(Unit.new("Squire", 2, 6), 2, 3)
-	changed.emit()
+	if demo_attachments:
+		_spawn_demo_attachments()
+	state()
+
+
+## Things attached to other things, to try picking attached targets:
+##   a Pilot (unit) inside the opponent's Totem: both are creatures -> menu with both
+##   a Pilot inside a Mech hull (not a creature): only the pilot is -> hover menu
+##   a Sword (plain object) on my Squire
+func _spawn_demo_attachments() -> void:
+	board.attach(Unit.new("Pilot", 1, 3), board.zone(0, 2).first_unit())
+	var hull: BoardObject = board.place(BoardObject.new("Mech hull"), 0, 0)
+	board.attach(Unit.new("Pilot", 2, 4), hull)
+	board.attach(BoardObject.new("Sword"), board.zone(2, 3).first_unit())
 
 
 # ---------- sample deck ----------
@@ -115,7 +212,7 @@ func reset_deck() -> void:
 		if not lib.any(func(c): return c.name == s[0]):
 			lib.append({"name": s[0], "glyphs": Glyphs.clone(s[1])})
 	deck.shuffle()  # built-in Fisher-Yates, same as the JS shuffle()
-	changed.emit()
+	state()
 
 
 ## Move the top card of the deck to the hand.  (JS: drawTop)
@@ -131,7 +228,7 @@ func draw_top() -> bool:
 	var c: Dictionary = deck.pop_back()
 	hand.push_back(c)
 	game_log("LOG_DRAW", "good", {"card": c.name})
-	changed.emit()
+	state()
 	return true
 
 
@@ -158,7 +255,7 @@ func to_queue(card: Dictionary) -> bool:
 		game_log("LOG_SPELL_ZONE_FULL", "dim", {"max": QUEUE_MAX})
 		return false
 	queue.push_back(hand.pop_at(i))
-	changed.emit()
+	state()
 	return true
 
 
@@ -171,7 +268,7 @@ func queue_to_hand(card: Dictionary) -> bool:
 	if i < 0:
 		return false
 	hand.push_back(queue.pop_at(i))
-	changed.emit()
+	state()
 	return true
 
 
@@ -184,7 +281,7 @@ func hand_to_deck_top(card: Dictionary) -> bool:
 		return false
 	deck.push_back(hand.pop_at(i))  # top of the deck = last element
 	game_log("LOG_PUT_ON_DECK", "sys", {"card": card.name})
-	changed.emit()
+	state()
 	return true
 
 
@@ -198,7 +295,7 @@ func take_from_deck(card: Dictionary) -> bool:
 		return false
 	hand.push_back(deck.pop_at(i))
 	game_log("LOG_TAKE_FROM_DECK", "good", {"card": card.name})
-	changed.emit()
+	state()
 	return true
 
 
@@ -208,7 +305,7 @@ func gy_to_hand() -> void:
 		return
 	while not gy.is_empty() and hand.size() < HAND_MAX:
 		hand.push_back(gy.pop_front())
-	changed.emit()
+	state()
 
 
 ## Shuffle button.  (JS: #deckShuffle)
@@ -217,7 +314,7 @@ func shuffle_deck() -> void:
 		return
 	deck.shuffle()
 	game_log("LOG_DECK_SHUFFLED", "sys")
-	changed.emit()
+	state()
 
 
 ## "Reset to samples" button. reset_deck() is the silent version used at startup.  (JS: #deckReset)
@@ -239,7 +336,9 @@ var test_log: Array[String] = []
 ## Not called "log": that name is GDScript's built-in natural logarithm.
 func game_log(message: String, kind: String = "", args: Dictionary = {}) -> void:
 	var text := tr(message).format(args) if args else tr(message)
+	if rules.aborting:
+		return
 	if log_mute:
 		test_log.append(text)
 		return
-	logged.emit(text, kind)
+	emit_event({"type": "log", "text": text, "kind": kind})

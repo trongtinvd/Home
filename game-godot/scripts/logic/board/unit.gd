@@ -4,8 +4,7 @@ extends BoardObject
 ## (Game.reset_board). Its view is scenes/board/unit_view.tscn.
 ##   (JS: the {name, atk, hp, max, sh} objects in S.board)
 
-# Each stat has a setter: assigning it (unit.hp -= 3) also emits `changed`,
-# so the unit's view redraws by itself.
+# Each stat has a setter: assigning it (unit.hp -= 3) also emits `changed`.
 var power := 0.0:
 	set(value):
 		power = value
@@ -43,3 +42,9 @@ func get_stat(stat: String) -> float:
 		"shield": return shield
 		"power": return power
 	return 0.0
+
+
+func snapshot() -> Dictionary:
+	var d := super()  # BoardObject's fields, then the stats on top
+	d.merge({"power": power, "hp": hp, "max_hp": max_hp, "shield": shield})
+	return d

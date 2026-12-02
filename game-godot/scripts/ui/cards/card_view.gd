@@ -26,6 +26,8 @@ var card: Dictionary
 var double_click_enabled := false
 ## Where a drag of this card starts from, e.g. "hand". "" = not draggable.  (JS: c.draggable)
 var drag_source := ""
+## True while this card's move is still waiting in the action queue (drawn faded).
+var pending := false
 
 
 func _ready() -> void:
@@ -56,18 +58,36 @@ func show_card(c: Dictionary, number := 0, remove := false, edit := false, doubl
 		_build_chips()
 
 
+## Faded while its move waits in the action queue (main.gd, phase 7).
+func set_pending(on: bool) -> void:
+	pending = on
+	modulate.a = 0.5 if on else 1.0
+
+
 ## One Label per glyph, colored by its category. The hover text is the glyph's description.
 func _build_chips() -> void:
 	for chip in %Chips.get_children():
 		chip.queue_free()
 	for g in card.glyphs:
-		var chip := Label.new()
-		chip.text = Glyphs.label(g)
-		chip.tooltip_text = Glyphs.DEFS[g.id].d if Glyphs.DEFS.has(g.id) else ""
-		chip.theme_type_variation = CHIP_VARIATIONS.get(Glyphs.category(g.id), &"ChipValue")
-		# PASS: the chip gets the mouse (for its tooltip) but still lets clicks reach the card.
-		chip.mouse_filter = Control.MOUSE_FILTER_PASS
-		%Chips.add_child(chip)
+		%Chips.add_child(make_chip(g))
+
+
+## A chip for one glyph. Also used by the stack bar (main.gd), which lights chips up with
+## light_chip() while their glyph resolves.
+static func make_chip(g: Dictionary) -> Label:
+	var chip := Label.new()
+	chip.text = Glyphs.label(g)
+	chip.tooltip_text = Glyphs.DEFS[g.id].d if Glyphs.DEFS.has(g.id) else ""
+	chip.theme_type_variation = CHIP_VARIATIONS.get(Glyphs.category(g.id), &"ChipValue")
+	# PASS: the chip gets the mouse (for its tooltip) but still lets clicks reach the card.
+	chip.mouse_filter = Control.MOUSE_FILTER_PASS
+	return chip
+
+
+## Lit (white border + glow, variation ChipEffectOn...) or normal.  (JS: .chip.on)
+static func light_chip(chip: Label, on: bool) -> void:
+	var base := String(chip.theme_type_variation).trim_suffix("On")
+	chip.theme_type_variation = StringName(base + "On" if on else base)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -85,8 +105,8 @@ func _gui_input(event: InputEvent) -> void:
 
 ## Start dragging this card. at_position = where on the card the mouse grabbed it.
 func _get_drag_data(at_position: Vector2) -> Variant:
-	if drag_source == "" or Game.busy:
-		return null  # null = no drag
+	if drag_source == "":
+		return null  # null = no drag. (Dragging while a play animates is fine: the move is queued.)
 	# The preview follows the mouse. It's a second copy of this card scene, shifted so the
 	# spot you grabbed stays under the mouse (the preview's own origin sits at the mouse).
 	var copy: CardView = load(scene_file_path).instantiate()
@@ -105,7 +125,7 @@ func _get_drag_data(at_position: Vector2) -> Variant:
 ## If the card didn't move, it's still here: un-fade it.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_DRAG_END:
-		modulate.a = 1.0
+		modulate.a = 0.5 if pending else 1.0
 
 
 ## Keep the CardViews in `container` in step with `cards` (same order), the same way

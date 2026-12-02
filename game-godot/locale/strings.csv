@@ -76,3 +76,64 @@ CARD_EDIT_TOOLTIP,Load into designer
 DECK_EMPTY,"Empty. Add cards from the designer, saved cards, or drag a hand card here."
 DECK_ENTRY,{n}  {name}
 DECK_ENTRY_TOOLTIP,{chain}\n(double-click to draw this card)
+LOG_PLAY_HEADER,— Play {n} —
+LOG_RESOLVING,Resolving {card}.
+LOG_FIZZLE_ILLEGAL,{card} fizzles: illegal card. {error}
+LOG_NODE_UNUSED,{node} node is not an input of any ability: it does nothing.
+LOG_OPP_DEFEATED,Opponent defeated!
+LOG_YOU_DEFEATED,You were defeated.
+LOG_YOU_TAKE,You take {n} damage.
+LOG_OPP_TAKES,Opponent takes {n} damage.
+LOG_TAKES_DAMAGE,{name} takes {n} damage.
+LOG_DIES,{name} dies.
+LOG_SUMMON_NO_ZONE,Summon has no Zone input: it fails.
+LOG_SUMMON_NO_TARGET,"Summon: no target, it fails."
+LOG_SUMMON_NOT_ZONE,Summon fizzles: {target} is not a zone.
+LOG_SUMMON_OCCUPIED,Summon fizzles: {name} is in that zone.
+LOG_SUMMON_FILLED,Summon fizzles: the zone was filled meanwhile.
+LOG_SUMMON_APPEARS,"{name} appears ({power} power, {hp} HP)."
+NAMELESS_CREATURE,(nameless creature)
+LOG_MD_NO_TARGET_INPUT,Magic damage has no Target input: it fails.
+LOG_MD_NO_TARGET,"Magic damage: no target, it fails."
+LOG_MD_EMPTY_ZONE,Magic damage hits an empty zone and fizzles.
+LOG_MD_NO_HP,Magic damage fizzles: {name} has no HP.
+LOG_MD_NO_DAMAGE_INPUT,Magic damage has no Damage input: 0 damage.
+LOG_THEN_MISSING,Then: an ability is missing.
+LOG_THEN_FIRST_FAILED,"Then: the first ability failed, so the second is skipped."
+LOG_THEN_BOTH,Then: both abilities succeeded.
+LOG_THEN_SECOND_FAILED,Then: the second ability failed.
+LOG_COPY_TARGET,Copy target → {target}.
+LOG_NO_VALID_TARGET,{name}: no valid {type} to target.
+LOG_NOT_VALID_TARGET,That is not a valid {type}.
+LOG_GROUP_STAT,Group stat ({label}) = {v}.
+LOG_GROUP_STAT_EMPTY,Group stat ({label}) = {v} (no creatures).
+LOG_STRING,"String ({label}) = ""{v}""."
+LOG_ROUND,Round {mode}: {a} → {v}.
+LOG_MATH,Math: {a} {op} {b} = {v}.
+LOG_VALUE,Value ({label}) = {v}.
+STACK_RESOLVING,Resolving…
+STACK_OPP_DEFEATED,Opponent defeated. Press Reset board to play again.
+STACK_YOU_DEFEATED,You were defeated. Press Reset board.
+TARGET_PROMPT,{name}: pick a target ({type}). Click a highlighted spot.
+TARGET_NOTHING,nothing
+TARGET_YOU,you
+TARGET_OPPONENT,the opponent
+TARGET_ZONE,zone {row} #{n}
+TARGET_MENU_TITLE,Pick a target
+PLAY_QUEUED,Play queued
+CHECK_EMPTY_CARD,The card has no nodes.
+CHECK_UNKNOWN_NODE,The card uses a node that no longer exists.
+CHECK_ERROR_LINE,{node} (#{n}): {text}
+CHECK_NO_ABILITY,"The card has no ability (Summon, Magic damage, Then...)."
+CHECK_REMOVED_SOURCE,Uses a source that no longer exists. Pick a new Source.
+CHECK_NO_TARGET,"No ""{label}"" target: put Target, Auto target, Me, Opponent or Copy target right below. Without one it always fails."
+CHECK_MISSING_ABILITY,"Missing input ""{label}"": add an ability (Summon, Magic damage or Then) right below."
+CHECK_MISSING_INPUT,"Missing input ""{label}"": add a {want} node right below."
+CHECK_WANT_STR,String or Value
+CHECK_WANT_NUM,"Value, Math, Group stat or Round"
+CHECK_STRING_NOT_NUMBER,"A String is text and never gives a number. Use a Value, Math, Group stat or Round node here."
+CHECK_SUMMON_PLAYER_ZONE,"Its Zone is a player, never an empty zone: this Summon will always fail."
+CHECK_SUMMON_TYPE_NEVER_EMPTY,Its Zone type ({type}) is never an empty zone: this Summon will always fail.
+CHECK_OBJTYPE_PLACE,Object type must sit right below a Target or Auto target node.
+CHECK_NOT_AN_INPUT,Not an input of any ability. Move it right below the ability (or node) that should use it.
+CHECK_COPY_NOTHING,"No target is picked before it on this card, so it copies nothing."

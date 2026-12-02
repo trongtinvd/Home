@@ -1,6 +1,13 @@
 extends Control
-## The main screen (Main.tscn). Connects the Game autoload's signals to the UI.
-## Later phases add the hand, designer... here or in their own scenes.
+## The main screen (Main.tscn).
+##
+## Since phase 7:
+##   - Game sends ONE stream of events (Game.event). An EventPlayer node plays them here one
+##     by one, pausing on "wait" events, so a Play is animated even though the rules
+##     resolved it all at once.  The screen is drawn from the last "state" snapshot.
+##   - Player actions (draw, drag a card, Play...) go through the EventPlayer too: while
+##     something is still playing they wait in its queue and are drawn as "pending".
+##   - When a card asks for a target, a "choose" event starts target picking (phase 8).
 ##
 ## Looks (colors, font sizes) come from themes/main_theme.tres, texts from
 ## locale/strings.csv. This script only decides WHAT is shown.
@@ -8,30 +15,55 @@ extends Control
 ## The zone scene, loaded once when this script loads. instantiate() makes a copy of it.
 const ZoneScene := preload("res://scenes/board/zone_view.tscn")
 const CardScene := preload("res://scenes/cards/card_view.tscn")
+## ms per animation step for the Speed options Fast / Normal / Slow.  (JS: #speedSel)
+const SPEEDS := [120, 350, 750]
 
 ## _zone_views[row][col] = the ZoneView node for that zone.
 var _zone_views: Array = []
 ## Panels a card can be dropped on: panel -> its drop handler.  (phase 6)
 var _drop_targets := {}
 
+var _player := EventPlayer.new()
+var _menu := TargetMenu.new()
+## The stack bar's chips, in a flow container so a long card wraps instead of widening the page.
+var _stack_chips := HFlowContainer.new()
+## The last snapshot shown (Game.snapshot()).
+var _state: Dictionary
+## card_id -> true for cards whose move is still queued (drawn faded).
+var _pending := {}
+## The target pick in progress, or null.  (JS: targeting)
+var _request: TargetRequest = null
+
 
 func _ready() -> void:
+	add_child(_player)
+	add_child(_menu)  # added last, so it is drawn on top of everything
+	_player.event_played.connect(_on_event_played)
+	_player.pending_changed.connect(_refresh)
+	_menu.picked.connect(_pick)
+	_stack_chips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stack_chips.add_theme_constant_override(&"h_separation", 6)
+	_stack_chips.add_theme_constant_override(&"v_separation", 6)
+	%StackChips.add_child(_stack_chips)
+
 	_build_board()
 	_setup_drop_targets()
 
-	# Signals: "when Game emits X, call this function". The logic never touches UI nodes.
-	Game.logged.connect(_on_game_logged)
-	Game.changed.connect(_refresh)
-	# Buttons are signals too: Button.pressed fires on click.
-	%DeckPile.pressed.connect(Game.draw_top)
-	%DrawButton.pressed.connect(Game.draw_top)
-	%ShuffleButton.pressed.connect(Game.shuffle_deck)
-	%DeckResetButton.pressed.connect(Game.reset_deck_to_samples)
-	%GraveyardBackButton.pressed.connect(Game.gy_to_hand)
+	# Every button just queues an action (see _do). bind() adds the action type as argument.
+	%DeckPile.pressed.connect(_do.bind("draw_top"))
+	%DrawButton.pressed.connect(_do.bind("draw_top"))
+	%ShuffleButton.pressed.connect(_do.bind("shuffle_deck"))
+	%DeckResetButton.pressed.connect(_do.bind("reset_deck"))
+	%GraveyardBackButton.pressed.connect(_do.bind("gy_to_hand"))
+	%PlayButton.pressed.connect(_do.bind("play"))
 	%ResetButton.pressed.connect(_on_reset_pressed)
+	%SkipButton.pressed.connect(_pick.bind(""))
 	%OpponentFace.pressed.connect(_on_face_pressed)
 	%MyFace.pressed.connect(_on_face_pressed)
+	%SpeedSelect.item_selected.connect(func(i: int): Game.speed = SPEEDS[i])
+	Game.speed = SPEEDS[%SpeedSelect.selected]
 
+	_state = Game.snapshot()  # Game made its first snapshots before this screen existed
 	_refresh()
 	Game.game_log("LOG_READY", "sys", {"n": Game.deck.size()})
 
@@ -55,13 +87,43 @@ func _build_board() -> void:
 			view.row = r  # set before add_child: the view's _ready() uses row for its look
 			view.col = c
 			view.pressed.connect(_on_zone_pressed)
+			view.object_pressed.connect(_on_object_pressed.bind(r, c))
+			view.object_hovered.connect(_on_object_hovered)
 			%Board.add_child(view)  # _ready() of the view runs here
 			row_views.append(view)
 		_zone_views.append(row_views)
 
 
+## Queue a player action. It runs now, or after the animations that are still playing.
+func _do(type: String, card := {}) -> void:
+	_player.do({"type": type, "card": card})
+
+
+# ---------- events from the EventPlayer ----------
+
+func _on_event_played(ev: Dictionary) -> void:
+	match ev.type:
+		"state":
+			_state = ev.state
+			_refresh()
+		"log":
+			_write_log(ev.text, ev.kind)
+		"stack":
+			_show_stack(ev.card, ev.message)
+		"stack_message":
+			%StackMessage.text = tr(ev.message)
+		"chip":
+			var chips := _stack_chips.get_children()
+			for k in chips.size():
+				CardView.light_chip(chips[k], k == ev.index)
+		"flash":
+			_zone_views[ev.zone[0]][ev.zone[1]].flash()
+		"choose":
+			_start_targeting(ev.request)
+
+
 ## Log colors by kind (good / hit / dim / sys) are colors of the custom theme type "Log".
-func _on_game_logged(message: String, kind: String) -> void:
+func _write_log(message: String, kind: String) -> void:
 	var line := message.replace("[", "[lb]")  # escape BBCode so card names can't break formatting
 	if kind != "" and %Log.has_theme_color(kind, &"Log"):
 		var color: Color = %Log.get_theme_color(kind, &"Log")
@@ -69,53 +131,100 @@ func _on_game_logged(message: String, kind: String) -> void:
 	%Log.append_text(line + "\n")
 
 
-## Redraw from Game's state.  (JS: render())
+## The stack bar: the resolving card's name and chips, and a message.  (JS: setStack)
+func _show_stack(card: Dictionary, message: String) -> void:
+	%StackName.text = card.name if card else tr("STACK_IDLE")
+	for chip in _stack_chips.get_children():
+		_stack_chips.remove_child(chip)
+		chip.queue_free()
+	for g in card.get("glyphs", []):
+		_stack_chips.add_child(CardView.make_chip(g))
+	%StackMessage.text = tr(message)
+
+
+# ---------- drawing ----------
+
+## Redraw from the last snapshot, with the queued actions applied on top.  (JS: render())
 func _refresh() -> void:
-	for r in Game.ROWS:
-		for c in Game.COLS:
-			_zone_views[r][c].show_zone(Game.board.zone(r, c))
+	var s := _with_pending(_state)
+	for z in s.zones:
+		_zone_views[z.row][z.col].show_zone(z)
 	for face: PlayerFace in [%OpponentFace, %MyFace]:
-		face.show_hp(Game.hp[face.who], Game.max_hp[face.who], Game.sh[face.who])
-	_refresh_cards()
+		face.show_player(s.players[face.who])
+	_refresh_cards(s)
+	_apply_target_marks()
 
 
-## Hand, spell zone, graveyard and deck.  (JS: the second half of render())
-func _refresh_cards() -> void:
-	# Hand: full card views, kept in sync (not rebuilt) so phase 6 can drag them.
-	CardView.sync(%HandList, Game.hand, CardScene, _configure_hand_card)
-	%HandCount.text = tr("COUNT_OF").format({"n": Game.hand.size(), "max": Game.HAND_MAX})
+## The snapshot as it will look once the queued actions have run: their cards are moved
+## already, and remembered in _pending so they are drawn faded. Only card moves are
+## previewed; a move that later turns out impossible (hand full...) just snaps back.
+func _with_pending(state: Dictionary) -> Dictionary:
+	var s := state.duplicate()  # shallow copy: copy the lists we change
+	for k in ["hand", "queue", "gy", "deck"]:
+		s[k] = s[k].duplicate()
+	_pending = {}
+	for a in _player.pending_actions():
+		match a.type:
+			"to_queue": _move(a.card, s.hand, s.queue)
+			"queue_to_hand": _move(a.card, s.queue, s.hand)
+			"hand_to_deck_top": _move(a.card, s.hand, s.deck)
+			"take_from_deck": _move(a.card, s.deck, s.hand)
+			"draw_top":
+				if s.deck:
+					_move(s.deck.back(), s.deck, s.hand)
+			"gy_to_hand":
+				while s.gy and s.hand.size() < Game.HAND_MAX:
+					_move(s.gy[0], s.gy, s.hand)
+	return s
+
+
+func _move(card: Dictionary, from: Array, to: Array) -> void:
+	for i in from.size():
+		if from[i].card_id == card.card_id:
+			to.push_back(from.pop_at(i))
+			_pending[card.card_id] = true
+			return
+
+
+## Hand, spell zone, graveyard and deck.
+func _refresh_cards(s: Dictionary) -> void:
+	# Hand: full card views, kept in sync (not rebuilt) so they can be dragged.
+	CardView.sync(%HandList, s.hand, CardScene, _configure_hand_card)
+	%HandCount.text = tr("COUNT_OF").format({"n": s.hand.size(), "max": Game.HAND_MAX})
 
 	# Spell zone: newest card on top, numbered 1 = resolves first (last in, first out).
-	var queue_top_first := Game.queue.duplicate()
+	var queue_top_first: Array = s.queue.duplicate()
 	queue_top_first.reverse()
 	CardView.sync(%SpellList, queue_top_first, CardScene, _configure_queue_card)
-	%SpellList.get_node("SpellEmpty").visible = Game.queue.is_empty()  # the hint label inside the list
-	%PlayButton.disabled = Game.busy or Game.over or Game.queue.is_empty()
+	%SpellList.get_node("SpellEmpty").visible = s.queue.is_empty()  # the hint label inside the list
+	var play_queued := _player.pending_actions().any(func(a): return a.type == "play")
+	%PlayButton.text = "PLAY_QUEUED" if play_queued else "BTN_PLAY"
+	%PlayButton.disabled = s.over or s.queue.is_empty() or play_queued
 
 	# Graveyard: just names, newest first. Small and not interactive, so simply rebuilt.
 	_clear(%GraveyardList)
-	for i in range(Game.gy.size() - 1, -1, -1):
+	for i in range(s.gy.size() - 1, -1, -1):
 		var label := Label.new()
-		label.text = Game.gy[i].name
+		label.text = s.gy[i].name
 		label.theme_type_variation = &"GraveyardEntry"
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		%GraveyardList.add_child(label)
-	%GraveyardCount.text = tr("COUNT").format({"n": Game.gy.size()})
+	%GraveyardCount.text = tr("COUNT").format({"n": s.gy.size()})
 
 	# Deck: the pile button, and the list top card first, numbered.
-	%DeckPile.text = tr("DECK_PILE").format({"n": Game.deck.size()})
-	%DeckPile.theme_type_variation = &"DeckPileEmpty" if Game.deck.is_empty() else &"DeckPile"
-	%DeckCount.text = tr("COUNT").format({"n": Game.deck.size()})
+	%DeckPile.text = tr("DECK_PILE").format({"n": s.deck.size()})
+	%DeckPile.theme_type_variation = &"DeckPileEmpty" if s.deck.is_empty() else &"DeckPile"
+	%DeckCount.text = tr("COUNT").format({"n": s.deck.size()})
 	_clear(%DeckList)
-	if Game.deck.is_empty():
+	if s.deck.is_empty():
 		var hint := Label.new()
 		hint.text = "DECK_EMPTY"  # auto-translated
 		hint.theme_type_variation = &"SmallDimLabel"
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		%DeckList.add_child(hint)
-	for k in Game.deck.size():
-		var c: Dictionary = Game.deck[Game.deck.size() - 1 - k]
+	for k in s.deck.size():
+		var c: Dictionary = s.deck[s.deck.size() - 1 - k]
 		var entry := Label.new()
 		entry.text = tr("DECK_ENTRY").format({"n": k + 1, "name": c.name})
 		entry.theme_type_variation = &"DeckEntry"
@@ -125,6 +234,8 @@ func _refresh_cards() -> void:
 		# tooltip, and a card dropped on it still reaches the deck panel (phase 6).
 		entry.mouse_filter = Control.MOUSE_FILTER_PASS
 		entry.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		if _pending.has(c.card_id):
+			entry.modulate.a = 0.5
 		# bind(c): when the signal fires, c is passed as an extra last argument.
 		entry.gui_input.connect(_on_deck_entry_input.bind(c))
 		%DeckList.add_child(entry)
@@ -145,6 +256,7 @@ func _clear(container: Node) -> void:
 ## still in the middle of handling its own click is asking for trouble.
 func _configure_hand_card(view: CardView, card: Dictionary, _i: int) -> void:
 	view.show_card(card, 0, false, true, true, "hand")  # "hand": draggable (phase 6)
+	view.set_pending(_pending.has(card.card_id))
 	if not view.double_clicked.is_connected(_on_hand_card_double_clicked):
 		view.double_clicked.connect(_on_hand_card_double_clicked, CONNECT_DEFERRED)
 		view.edit_pressed.connect(_on_card_edit_pressed)
@@ -152,8 +264,9 @@ func _configure_hand_card(view: CardView, card: Dictionary, _i: int) -> void:
 
 func _configure_queue_card(view: CardView, card: Dictionary, i: int) -> void:
 	view.show_card(card, i + 1, true)
-	if not view.remove_pressed.is_connected(Game.queue_to_hand):
-		view.remove_pressed.connect(Game.queue_to_hand, CONNECT_DEFERRED)
+	view.set_pending(_pending.has(card.card_id))
+	if not view.remove_pressed.is_connected(_on_queue_card_removed):
+		view.remove_pressed.connect(_on_queue_card_removed, CONNECT_DEFERRED)
 		# Its ✕ button is STOP: let a hand card dropped on it still land in the spell zone.
 		var stops: Array[Control] = []
 		_collect_stop_controls(view, stops)
@@ -161,9 +274,14 @@ func _configure_queue_card(view: CardView, card: Dictionary, i: int) -> void:
 			control.set_drag_forwarding(Callable(), _can_drop_card, _drop_on_spell_zone)
 
 
-## Double-click a hand card -> spell zone. The ignored bool is to_queue's return value.
+## Double-click a hand card -> spell zone.
 func _on_hand_card_double_clicked(card: Dictionary) -> void:
-	Game.to_queue(card)
+	_do("to_queue", card)
+
+
+## ✕ on a spell zone card -> back to the hand.
+func _on_queue_card_removed(card: Dictionary) -> void:
+	_do("queue_to_hand", card)
 
 
 ## ✎ on a hand card. The designer (phase 9) will load the glyphs; for now only the name.
@@ -173,13 +291,13 @@ func _on_card_edit_pressed(card: Dictionary) -> void:
 
 func _on_deck_entry_input(event: InputEvent, card: Dictionary) -> void:
 	if event is InputEventMouseButton and event.double_click and event.button_index == MOUSE_BUTTON_LEFT:
-		Game.take_from_deck.call_deferred(card)  # deferred: see _configure_hand_card
+		_do.call_deferred("take_from_deck", card)  # deferred: see _configure_hand_card
 
 
 # ---------- drag & drop (phase 6) ----------
 # A card dragged from the hand (CardView._get_drag_data) can be dropped on:
-#   the spell zone -> Game.to_queue          (JS: #spellZone drop in dragdrop.js)
-#   the deck panel -> Game.hand_to_deck_top  (JS: #deckZone drop in designer.js)
+#   the spell zone -> "to_queue"          (JS: #spellZone drop in dragdrop.js)
+#   the deck panel -> "hand_to_deck_top"  (JS: #deckZone drop in designer.js)
 # SpellZone and DeckPanel are plain PanelContainers in Main.tscn with no script of their
 # own, so instead of giving each a script with _can_drop_data/_drop_data, we FORWARD
 # those calls to functions here with set_drag_forwarding.
@@ -214,19 +332,17 @@ func _collect_stop_controls(node: Node, out: Array[Control]) -> void:
 
 ## Called over and over while a drag hovers a target. true = the mouse shows "can drop"
 ## and _drop_data is called on release. (JS: dragover + preventDefault)
+## Allowed while a play animates: the move is queued like any other action.
 func _can_drop_card(_at: Vector2, data: Variant) -> bool:
-	return data is Dictionary and data.get("type") == "card" and data.get("from") == "hand" \
-			and not Game.busy
+	return data is Dictionary and data.get("type") == "card" and data.get("from") == "hand"
 
 
-## to_queue logs "spell zone is full" itself. The dropped card's view is freed by the
-## refresh, which is fine here: the drop is handled by the target, not by the card view.
 func _drop_on_spell_zone(_at: Vector2, data: Variant) -> void:
-	Game.to_queue(data.card)
+	_do("to_queue", data.card)
 
 
 func _drop_on_deck(_at: Vector2, data: Variant) -> void:
-	Game.hand_to_deck_top(data.card)
+	_do("hand_to_deck_top", data.card)
 
 
 ## Highlight the target under the mouse (JS: the "over" class, added on dragover and
@@ -251,20 +367,120 @@ func _process(_delta: float) -> void:
 		panel.theme_type_variation = &"DropTargetOver" if over else &""
 
 
-## Reset board button.  (JS: $('#resetBtn').onclick in dragdrop.js)
-## Phase 8 adds: cancel targeting first, like the web's choose(null).
+# ---------- target picking (phase 8) ----------
+# The rules wait for a pick (Game.choosing). The request lists the keys that may be
+# picked: "zone:r:c", "obj:id", "player:me". We mark those on the board, and turn clicks
+# into keys:
+#   click a player bar / a zone's background   -> that player / zone
+#   click a unit card                           -> the card, or a menu when attached objects
+#                                                  can be picked too (or only they can)
+#   mouse onto a card whose attachments only     -> that menu right away
+
+func _start_targeting(request: TargetRequest) -> void:
+	_request = request
+	%SkipButton.visible = true
+	%StackMessage.text = request.prompt
+	%StackMessage.theme_type_variation = &"StackPrompt"
+	_apply_target_marks()
+
+
+func _end_targeting() -> void:
+	_request = null
+	_menu.close()
+	%SkipButton.visible = false
+	%StackMessage.theme_type_variation = &"DimLabel"
+	%StackMessage.text = tr("STACK_RESOLVING")
+	_apply_target_marks()
+
+
+## Answer the request ("" = skip). The play continues right inside Game.choose_target,
+## and its events come back through the EventPlayer.
+func _pick(key: String) -> void:
+	if _request == null:
+		return
+	_end_targeting()
+	Game.choose_target(key)
+
+
+func _legal(key: String) -> bool:
+	return _request != null and _request.allows(key)
+
+
+## Keys that may be picked among an object and everything attached to it (object first).
+func _legal_keys(obj: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	var k := "obj:%d" % obj.object_id
+	if _legal(k):
+		out.append(k)
+	for a in obj.attachments:
+		out.append_array(_legal_keys(a))
+	return out
+
+
+## Yellow borders on what can be picked, everything else faded. Also clears the marks.
+func _apply_target_marks() -> void:
+	for row_views in _zone_views:
+		for zv: ZoneView in row_views:
+			var zone_ok := _legal("zone:%d:%d" % [zv.row, zv.col])
+			var any_obj := false
+			for ov in zv.object_views():
+				ov.set_targetable(_legal("obj:%d" % ov.data.object_id))
+				any_obj = any_obj or not _legal_keys(ov.data).is_empty()
+			zv.set_target_marks(zone_ok, _request != null and not zone_ok and not any_obj)
+	for face: PlayerFace in [%OpponentFace, %MyFace]:
+		var ok := _legal("player:" + face.who)
+		face.set_target_marks(ok, _request != null and not ok)
+
+
+func _on_zone_pressed(row: int, col: int) -> void:
+	var key := "zone:%d:%d" % [row, col]
+	if _legal(key):
+		_pick(key)
+
+
+func _on_face_pressed(who: String) -> void:
+	if _legal("player:" + who):
+		_pick("player:" + who)
+
+
+func _on_object_pressed(view: BoardObjectView, row: int, col: int) -> void:
+	if _request == null:
+		return
+	var keys := _legal_keys(view.data)
+	var own := "obj:%d" % view.data.object_id
+	if keys.is_empty():
+		_on_zone_pressed(row, col)  # nothing on this card can be picked: maybe the zone can
+	elif keys == [own]:
+		_pick(own)
+	else:
+		_open_menu(view, keys)
+
+
+func _on_object_hovered(view: BoardObjectView) -> void:
+	if _request == null:
+		return
+	var keys := _legal_keys(view.data)
+	if keys and not _legal("obj:%d" % view.data.object_id):
+		_open_menu(view, keys)  # only attachments can be picked: show them right away
+
+
+func _open_menu(view: BoardObjectView, keys: Array[String]) -> void:
+	var own := "obj:%d" % view.data.object_id
+	var entries := []
+	for k in keys:
+		var text: String = _request.labels.get(k, k)
+		entries.append([k, text if k == own else tr("ATTACHMENT").format({"name": text})])
+	var rect := view.get_global_rect()
+	_menu.open(tr("TARGET_MENU_TITLE"), entries, Vector2(rect.end.x + 4, rect.position.y))
+
+
+# ---------- reset ----------
+
+## Reset board button: acts at once, even during a play. Everything not shown yet and
+## every queued action is dropped.  (JS: $('#resetBtn').onclick in dragdrop.js)
 func _on_reset_pressed() -> void:
-	Game.reset_board()  # emits changed -> _refresh()
+	_player.cancel_all()
+	_end_targeting()
+	Game.reset_board()  # its snapshot is shown at once: nothing else is playing now
 	Game.game_log("LOG_BOARD_RESET", "sys")
-	%StackName.text = "STACK_IDLE"
-	%StackMessage.text = "STACK_BOARD_RESET"
-
-
-## Clicks on the board and the player bars. They only matter while a card asks for a
-## target, which comes in phase 8 (manual targeting). Until then they do nothing.
-func _on_zone_pressed(_row: int, _col: int) -> void:
-	pass
-
-
-func _on_face_pressed(_who: String) -> void:
-	pass
+	_show_stack({}, "STACK_BOARD_RESET")

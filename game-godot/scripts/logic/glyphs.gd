@@ -25,8 +25,8 @@ const DEFS := {
 	"summon": {"n": "Summon", "c": "effect", "d": "Summon(Zone, Name, Power, HP). Creates a creature on the Zone target. Fails if there is no target or it is not an empty zone (a player, or a zone with a creature). Power and HP are rounded down; with 0 or less HP it enters and dies at once."},
 	"magicdmg": {"n": "Magic damage", "c": "effect", "d": "Magic damage(Target, Damage). Deals Damage (rounded down) to the target. Fails if there is no target or it is an empty zone. 0 damage still counts as a success."},
 	"then": {"n": "Then", "c": "effect", "d": "Then(A, B). Runs ability A; only if it succeeds runs ability B. Succeeds only if both succeed. Can be nested: Then, Then, A, B, C."},
-	"manual": {"n": "Target", "c": "target", "d": "Gives a target you pick. Without an Object type below it, anything can be picked (any zone or player)."},
-	"auto": {"n": "Auto target", "c": "target", "d": "Gives a random target from anything (any zone or player). An Object type below it limits what it can pick."},
+	"manual": {"n": "Target", "c": "target", "d": "Gives a target you pick. Without an Object type below it, anything can be picked (any zone, object or player)."},
+	"auto": {"n": "Auto target", "c": "target", "d": "Gives a random target from anything (any zone, object or player). An Object type below it limits what it can pick."},
 	"tme": {"n": "Me", "c": "target", "d": "Gives you (your player) as the target."},
 	"topp": {"n": "Opponent", "c": "target", "d": "Gives the opponent (their player) as the target."},
 	"copyt": {"n": "Copy target", "c": "target", "d": "Gives the most recent target already picked on this card, without picking again. Nothing picked yet: no target."},
@@ -47,7 +47,7 @@ var PARAMS := {
 		{"key": "side", "label": "Side", "default": "enemy", "type": "select",
 			"options": [["any", "Any side"], ["enemy", "Enemy"], ["mine", "Mine"]]},
 		{"key": "kind", "label": "Kind", "default": "creature", "type": "select",
-			"options": [["creature", "Creature"], ["player", "Player"], ["unit", "Creature or player"], ["empty", "Empty zone"], ["zone", "Any zone"], ["any", "Anything (zone or player)"]]},
+			"options": [["creature", "Creature"], ["player", "Player"], ["unit", "Creature or player"], ["empty", "Empty zone"], ["zone", "Any zone"], ["any", "Anything (zone, object or player)"]]},
 	],
 	"value": [
 		{"key": "mode", "label": "Source", "default": "num", "type": "select",
@@ -159,7 +159,7 @@ func visible_params(g: Dictionary) -> Array:
 # ---------- labels ----------
 
 const SIDE_TEXT := {"any": "", "enemy": "enemy ", "mine": "my "}
-const KIND_TEXT := {"creature": "creature", "player": "player", "unit": "creature or player", "empty": "empty zone", "zone": "zone", "any": "zone or player"}
+const KIND_TEXT := {"creature": "creature", "player": "player", "unit": "creature or player", "empty": "empty zone", "zone": "zone", "any": "anything"}
 const VALUE_SOURCE := {"num": "", "stat": "", "hand": "hand size", "gy": "graveyard size", "mine": "my creatures", "enemy": "enemy creatures"}
 const STAT_TEXT := {"hp": "HP", "power": "Power", "maxhp": "Max HP", "shield": "Shield"}
 const ROUND_TEXT := {"up": "up", "down": "down", "near": "to nearest"}

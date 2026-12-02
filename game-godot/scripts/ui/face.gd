@@ -4,7 +4,7 @@ extends PanelContainer
 ## same script; the exported "who" property (set in the Inspector) says which player it shows.
 ##   (JS: faceEl(who))
 
-## Emitted on left click. Phase 8 (manual targeting) uses it.  (JS: f.onclick = choose({face: who}))
+## Emitted on left click: main.gd uses it to pick this player as a target.  (JS: f.onclick = choose({face: who}))
 signal pressed(who: String)
 
 ## Which player: "me" or "opp". @export shows it in the Inspector, so each panel can set its own.
@@ -22,13 +22,21 @@ func _ready() -> void:
 	_bar.theme_type_variation = &"HpBarMe" if who == "me" else &"HpBarOpp"
 
 
-## Show HP, max HP and shield.  ProgressBar clamps the value to 0..max by itself.
-func show_hp(hp, max_hp, shield) -> void:
-	_bar.max_value = maxf(max_hp, 1)
-	_bar.value = hp
-	_hp.text = tr("FACE_HP").format({"hp": Glyphs.num_text(hp), "max": Glyphs.num_text(max_hp)})
-	if shield:
-		_hp.text += tr("FACE_SHIELD").format({"v": Glyphs.num_text(shield)})
+## Show a player snapshot {hp, max_hp, shield} (Player.snapshot).
+## ProgressBar clamps the value to 0..max by itself.
+func show_player(p: Dictionary) -> void:
+	_bar.max_value = maxf(p.max_hp, 1)
+	_bar.value = p.hp
+	_hp.text = tr("FACE_HP").format({"hp": Glyphs.num_text(p.hp), "max": Glyphs.num_text(p.max_hp)})
+	if p.shield:
+		_hp.text += tr("FACE_SHIELD").format({"v": Glyphs.num_text(p.shield)})
+
+
+## While a target is being picked: yellow border if this player can be picked
+## (variation FaceTarget), faded if not. on = false, dim = false: normal look.
+func set_target_marks(on: bool, dim: bool) -> void:
+	theme_type_variation = &"FaceTarget" if on else &""
+	modulate.a = 0.35 if dim else 1.0
 
 
 func _gui_input(event: InputEvent) -> void:

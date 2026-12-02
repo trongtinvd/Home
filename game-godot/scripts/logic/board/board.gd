@@ -1,7 +1,7 @@
 class_name Board
 extends RefCounted
 ## The 4x5 grid of zones, and the only place that moves objects around.
-## Game owns one (Game.board) and forwards `changed` as Game.changed.
+## Game owns one (Game.board).
 ## Stat changes (unit.hp -= 2) do NOT go through here: the object emits its own `changed`.
 
 ## Emitted when objects are placed, removed, attached or detached.

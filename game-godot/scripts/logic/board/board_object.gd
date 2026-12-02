@@ -10,7 +10,8 @@ extends RefCounted
 ## A zone can hold many objects (Zone.objects), and an object can carry other objects
 ## (attachments): a sword on a unit, two pilot units inside a robot.
 
-## Emitted whenever a value of this object changes. Its view listens and redraws itself.
+## Emitted whenever a value of this object changes. (Since phase 7 the views draw from
+## snapshots instead, see snapshot(); the signal is kept for logic code that wants it.)
 signal changed
 
 ## Every object gets its own id, shared counter for all objects.
@@ -81,6 +82,28 @@ func with_attachments() -> Array[BoardObject]:
 	for a in attachments:
 		out.append_array(a.with_attachments())
 	return out
+
+
+## "me" or "opp": its controller, or its host's for an attached object that was never
+## placed itself, or else the side of the row it is on.
+func side() -> String:
+	if controller != "":
+		return controller
+	var h := host()
+	if h:
+		return h.side()
+	return "me" if row >= 2 else "opp"
+
+
+## A plain copy of what the UI needs to draw this object and its attachments right now.
+## The UI draws from these copies (Game.snapshot), not from the live object, so the screen
+## can show an older moment while the rules are already further (animations).
+## Subclasses add their own fields: see Unit.snapshot().
+func snapshot() -> Dictionary:
+	return {
+		"object_id": object_id, "kind": kind(), "name": name, "side": side(),
+		"attachments": attachments.map(func(a: BoardObject): return a.snapshot()),
+	}
 
 
 ## Read a stat by its glyph name ("hp", "maxhp", "shield", "power"). Objects without

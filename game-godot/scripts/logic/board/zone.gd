@@ -50,3 +50,8 @@ func has_unit() -> bool:
 func first_unit() -> Unit:
 	var u := units()
 	return u[0] if u else null
+
+
+## A plain copy for the UI: {row, col, objects: [object snapshots]}.
+func snapshot() -> Dictionary:
+	return {"row": row, "col": col, "objects": objects.map(func(o: BoardObject): return o.snapshot())}

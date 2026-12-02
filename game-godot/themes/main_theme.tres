@@ -210,6 +210,179 @@ corner_radius_top_right = 6
 corner_radius_bottom_right = 6
 corner_radius_bottom_left = 6
 
+[sub_resource type="StyleBoxFlat" id="card_panel"]
+content_margin_left = 9.0
+content_margin_top = 9.0
+content_margin_right = 9.0
+content_margin_bottom = 9.0
+bg_color = Color(0.152941, 0.168627, 0.207843, 1.0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227451, 0.25098, 0.301961, 1.0)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="chip_effect"]
+content_margin_left = 8.0
+content_margin_top = 2.0
+content_margin_right = 8.0
+content_margin_bottom = 2.0
+bg_color = Color(0.898039, 0.32549, 0.294118, 1.0)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="chip_target"]
+content_margin_left = 8.0
+content_margin_top = 2.0
+content_margin_right = 8.0
+content_margin_bottom = 2.0
+bg_color = Color(0.298039, 0.603922, 1, 1.0)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="chip_value"]
+content_margin_left = 8.0
+content_margin_top = 2.0
+content_margin_right = 8.0
+content_margin_bottom = 2.0
+bg_color = Color(0.968627, 0.470588, 0.729412, 1.0)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="card_icon_btn"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.113725, 0.12549, 0.152941, 1.0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227451, 0.25098, 0.301961, 1.0)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="card_icon_btn_hover"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.113725, 0.12549, 0.152941, 1.0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.345098, 0.65098, 1, 1.0)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="queue_number"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.345098, 0.65098, 1, 1.0)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+
+[sub_resource type="StyleBoxFlat" id="deck_entry"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+bg_color = Color(0.152941, 0.168627, 0.207843, 1.0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227451, 0.25098, 0.301961, 1.0)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="gy_entry"]
+content_margin_left = 8.0
+content_margin_top = 4.0
+content_margin_right = 8.0
+content_margin_bottom = 4.0
+bg_color = Color(0.152941, 0.168627, 0.207843, 1.0)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_right = 5
+corner_radius_bottom_left = 5
+
+[sub_resource type="StyleBoxFlat" id="deck_pile"]
+content_margin_left = 4.0
+content_margin_top = 4.0
+content_margin_right = 4.0
+content_margin_bottom = 4.0
+bg_color = Color(0.141176, 0.188235, 0.286275, 1.0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.290196, 0.329412, 0.407843, 1.0)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+shadow_color = Color(0.0431373, 0.054902, 0.0784314, 1.0)
+shadow_size = 0
+shadow_offset = Vector2(5, 5)
+
+[sub_resource type="StyleBoxFlat" id="deck_pile_hover"]
+content_margin_left = 4.0
+content_margin_top = 4.0
+content_margin_right = 4.0
+content_margin_bottom = 4.0
+bg_color = Color(0.141176, 0.188235, 0.286275, 1.0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.345098, 0.65098, 1, 1.0)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+shadow_color = Color(0.0431373, 0.054902, 0.0784314, 1.0)
+shadow_size = 0
+shadow_offset = Vector2(5, 5)
+
+[sub_resource type="StyleBoxFlat" id="deck_pile_empty"]
+content_margin_left = 4.0
+content_margin_top = 4.0
+content_margin_right = 4.0
+content_margin_bottom = 4.0
+bg_color = Color(0.0627451, 0.0705882, 0.0901961, 1.0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227451, 0.25098, 0.301961, 1.0)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
 [resource]
 default_font_size = 15
 Button/colors/font_color = Color(0.913725, 0.921569, 0.941176, 1)
@@ -311,3 +484,63 @@ Log/colors/good = Color(0.494118, 0.905882, 0.529412, 1)
 Log/colors/hit = Color(1, 0.556863, 0.52549, 1)
 Log/colors/dim = Color(0.603922, 0.631373, 0.690196, 1)
 Log/colors/sys = Color(0.47451, 0.752941, 1, 1)
+CardPanel/base_type = &"PanelContainer"
+CardPanel/styles/panel = SubResource("card_panel")
+CardBox/base_type = &"VBoxContainer"
+CardBox/constants/separation = 6
+CardHeader/base_type = &"HBoxContainer"
+CardHeader/constants/separation = 4
+CardName/base_type = &"Label"
+CardName/font_sizes/font_size = 14
+CardChips/base_type = &"HFlowContainer"
+CardChips/constants/h_separation = 4
+CardChips/constants/v_separation = 4
+CardGlyphCount/base_type = &"Label"
+CardGlyphCount/colors/font_color = Color(0.603922, 0.631373, 0.690196, 1.0)
+CardGlyphCount/font_sizes/font_size = 12
+ChipEffect/base_type = &"Label"
+ChipEffect/colors/font_color = Color(0.0431373, 0.0470588, 0.0588235, 1.0)
+ChipEffect/font_sizes/font_size = 12
+ChipEffect/styles/normal = SubResource("chip_effect")
+ChipTarget/base_type = &"Label"
+ChipTarget/colors/font_color = Color(0.0431373, 0.0470588, 0.0588235, 1.0)
+ChipTarget/font_sizes/font_size = 12
+ChipTarget/styles/normal = SubResource("chip_target")
+ChipValue/base_type = &"Label"
+ChipValue/colors/font_color = Color(0.0431373, 0.0470588, 0.0588235, 1.0)
+ChipValue/font_sizes/font_size = 12
+ChipValue/styles/normal = SubResource("chip_value")
+CardIconButton/base_type = &"Button"
+CardIconButton/colors/font_color = Color(0.603922, 0.631373, 0.690196, 1.0)
+CardIconButton/colors/font_hover_color = Color(1, 1, 1, 1.0)
+CardIconButton/colors/font_pressed_color = Color(1, 1, 1, 1.0)
+CardIconButton/font_sizes/font_size = 13
+CardIconButton/styles/normal = SubResource("card_icon_btn")
+CardIconButton/styles/hover = SubResource("card_icon_btn_hover")
+CardIconButton/styles/pressed = SubResource("card_icon_btn_hover")
+CardIconButton/styles/focus = SubResource("card_icon_btn_hover")
+QueueNumber/base_type = &"Label"
+QueueNumber/colors/font_color = Color(0, 0, 0, 1.0)
+QueueNumber/font_sizes/font_size = 13
+QueueNumber/styles/normal = SubResource("queue_number")
+DeckEntry/base_type = &"Label"
+DeckEntry/font_sizes/font_size = 13
+DeckEntry/styles/normal = SubResource("deck_entry")
+GraveyardEntry/base_type = &"Label"
+GraveyardEntry/font_sizes/font_size = 13
+GraveyardEntry/styles/normal = SubResource("gy_entry")
+DeckPile/base_type = &"Button"
+DeckPile/font_sizes/font_size = 20
+DeckPile/styles/normal = SubResource("deck_pile")
+DeckPile/styles/hover = SubResource("deck_pile_hover")
+DeckPile/styles/pressed = SubResource("deck_pile_hover")
+DeckPile/styles/focus = SubResource("deck_pile_hover")
+DeckPileEmpty/base_type = &"Button"
+DeckPileEmpty/colors/font_color = Color(0.603922, 0.631373, 0.690196, 1.0)
+DeckPileEmpty/colors/font_hover_color = Color(0.603922, 0.631373, 0.690196, 1.0)
+DeckPileEmpty/colors/font_pressed_color = Color(0.603922, 0.631373, 0.690196, 1.0)
+DeckPileEmpty/font_sizes/font_size = 20
+DeckPileEmpty/styles/normal = SubResource("deck_pile_empty")
+DeckPileEmpty/styles/hover = SubResource("deck_pile_empty")
+DeckPileEmpty/styles/pressed = SubResource("deck_pile_empty")
+DeckPileEmpty/styles/focus = SubResource("deck_pile_empty")

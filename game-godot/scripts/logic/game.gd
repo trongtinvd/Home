@@ -135,6 +135,86 @@ func draw_top() -> bool:
 	return true
 
 
+# ---------- moving cards between hand, spell zone, deck and graveyard ----------
+# Cards are found by card_id (not by ==), so two cards with the same name and glyphs
+# can never be mixed up.
+
+## Index of `card` in `cards` (matched by card_id), or -1.
+func _index_of(cards: Array, card: Dictionary) -> int:
+	for i in cards.size():
+		if cards[i].card_id == card.card_id:
+			return i
+	return -1
+
+
+## Hand -> top of the spell zone.  (JS: toQueue in designer.js)
+func to_queue(card: Dictionary) -> bool:
+	if busy:
+		return false
+	var i := _index_of(hand, card)
+	if i < 0:
+		return false
+	if queue.size() >= QUEUE_MAX:
+		game_log("LOG_SPELL_ZONE_FULL", "dim", {"max": QUEUE_MAX})
+		return false
+	queue.push_back(hand.pop_at(i))
+	changed.emit()
+	return true
+
+
+## Spell zone -> hand (the ✕ on a queued card).  (JS: the x callback in render.js)
+## Like the web version this doesn't check the hand limit: the card came from the hand.
+func queue_to_hand(card: Dictionary) -> bool:
+	if busy:
+		return false
+	var i := _index_of(queue, card)
+	if i < 0:
+		return false
+	hand.push_back(queue.pop_at(i))
+	changed.emit()
+	return true
+
+
+## Take a chosen card out of the deck into the hand (double-click in the deck list).
+## Silent when busy or the hand is full, like the web version.  (JS: d.ondblclick in render.js)
+func take_from_deck(card: Dictionary) -> bool:
+	if busy or hand.size() >= HAND_MAX:
+		return false
+	var i := _index_of(deck, card)
+	if i < 0:
+		return false
+	hand.push_back(deck.pop_at(i))
+	game_log("LOG_TAKE_FROM_DECK", "good", {"card": card.name})
+	changed.emit()
+	return true
+
+
+## Whole graveyard back to the hand, oldest first, until the hand is full.  (JS: #gyBack)
+func gy_to_hand() -> void:
+	if busy:
+		return
+	while not gy.is_empty() and hand.size() < HAND_MAX:
+		hand.push_back(gy.pop_front())
+	changed.emit()
+
+
+## Shuffle button.  (JS: #deckShuffle)
+func shuffle_deck() -> void:
+	if busy:
+		return
+	deck.shuffle()
+	game_log("LOG_DECK_SHUFFLED", "sys")
+	changed.emit()
+
+
+## "Reset to samples" button. reset_deck() is the silent version used at startup.  (JS: #deckReset)
+func reset_deck_to_samples() -> void:
+	if busy:
+		return
+	reset_deck()
+	game_log("LOG_DECK_RESET", "sys")
+
+
 # ---------- log ----------
 ## Tests set this to true: messages go to test_log instead of the screen.  (JS: LOG_MUTE / TEST_LOG)
 var log_mute := false

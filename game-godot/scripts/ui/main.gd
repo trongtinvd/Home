@@ -7,6 +7,7 @@ extends Control
 
 ## The zone scene, loaded once when this script loads. instantiate() makes a copy of it.
 const ZoneScene := preload("res://scenes/board/zone_view.tscn")
+const CardScene := preload("res://scenes/cards/card_view.tscn")
 
 ## _zone_views[row][col] = the ZoneView node for that zone.
 var _zone_views: Array = []
@@ -20,6 +21,10 @@ func _ready() -> void:
 	Game.changed.connect(_refresh)
 	# Buttons are signals too: Button.pressed fires on click.
 	%DeckPile.pressed.connect(Game.draw_top)
+	%DrawButton.pressed.connect(Game.draw_top)
+	%ShuffleButton.pressed.connect(Game.shuffle_deck)
+	%DeckResetButton.pressed.connect(Game.reset_deck_to_samples)
+	%GraveyardBackButton.pressed.connect(Game.gy_to_hand)
 	%ResetButton.pressed.connect(_on_reset_pressed)
 	%OpponentFace.pressed.connect(_on_face_pressed)
 	%MyFace.pressed.connect(_on_face_pressed)
@@ -68,7 +73,97 @@ func _refresh() -> void:
 			_zone_views[r][c].show_zone(Game.board.zone(r, c))
 	for face: PlayerFace in [%OpponentFace, %MyFace]:
 		face.show_hp(Game.hp[face.who], Game.max_hp[face.who], Game.sh[face.who])
+	_refresh_cards()
+
+
+## Hand, spell zone, graveyard and deck.  (JS: the second half of render())
+func _refresh_cards() -> void:
+	# Hand: full card views, kept in sync (not rebuilt) so phase 6 can drag them.
+	CardView.sync(%HandList, Game.hand, CardScene, _configure_hand_card)
+	%HandCount.text = tr("COUNT_OF").format({"n": Game.hand.size(), "max": Game.HAND_MAX})
+
+	# Spell zone: newest card on top, numbered 1 = resolves first (last in, first out).
+	var queue_top_first := Game.queue.duplicate()
+	queue_top_first.reverse()
+	CardView.sync(%SpellList, queue_top_first, CardScene, _configure_queue_card)
+	%SpellList.get_node("SpellEmpty").visible = Game.queue.is_empty()  # the hint label inside the list
+	%PlayButton.disabled = Game.busy or Game.over or Game.queue.is_empty()
+
+	# Graveyard: just names, newest first. Small and not interactive, so simply rebuilt.
+	_clear(%GraveyardList)
+	for i in range(Game.gy.size() - 1, -1, -1):
+		var label := Label.new()
+		label.text = Game.gy[i].name
+		label.theme_type_variation = &"GraveyardEntry"
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		%GraveyardList.add_child(label)
+	%GraveyardCount.text = tr("COUNT").format({"n": Game.gy.size()})
+
+	# Deck: the pile button, and the list top card first, numbered.
 	%DeckPile.text = tr("DECK_PILE").format({"n": Game.deck.size()})
+	%DeckPile.theme_type_variation = &"DeckPileEmpty" if Game.deck.is_empty() else &"DeckPile"
+	%DeckCount.text = tr("COUNT").format({"n": Game.deck.size()})
+	_clear(%DeckList)
+	if Game.deck.is_empty():
+		var hint := Label.new()
+		hint.text = "DECK_EMPTY"  # auto-translated
+		hint.theme_type_variation = &"SmallDimLabel"
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		%DeckList.add_child(hint)
+	for k in Game.deck.size():
+		var c: Dictionary = Game.deck[Game.deck.size() - 1 - k]
+		var entry := Label.new()
+		entry.text = tr("DECK_ENTRY").format({"n": k + 1, "name": c.name})
+		entry.theme_type_variation = &"DeckEntry"
+		entry.tooltip_text = tr("DECK_ENTRY_TOOLTIP").format(
+				{"chain": " → ".join(PackedStringArray(c.glyphs.map(Glyphs.label)))})
+		entry.mouse_filter = Control.MOUSE_FILTER_STOP  # Labels ignore the mouse by default
+		entry.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		# bind(c): when the signal fires, c is passed as an extra last argument.
+		entry.gui_input.connect(_on_deck_entry_input.bind(c))
+		%DeckList.add_child(entry)
+
+
+## Free all children of a container right away (remove_child first, so the container
+## doesn't still hold them until the end of the frame when queue_free runs).
+func _clear(container: Node) -> void:
+	for child in container.get_children():
+		container.remove_child(child)
+		child.queue_free()
+
+
+## Called by CardView.sync for each hand card. Signals are connected only once, when the
+## view is new (is_connected check), because sync reuses views on later refreshes.
+## CONNECT_DEFERRED: the handler runs at the end of the frame instead of right away.
+## The handler moves the card, which frees this very view; doing that while the view is
+## still in the middle of handling its own click is asking for trouble.
+func _configure_hand_card(view: CardView, card: Dictionary, _i: int) -> void:
+	view.show_card(card, 0, false, true, true)
+	if not view.double_clicked.is_connected(_on_hand_card_double_clicked):
+		view.double_clicked.connect(_on_hand_card_double_clicked, CONNECT_DEFERRED)
+		view.edit_pressed.connect(_on_card_edit_pressed)
+
+
+func _configure_queue_card(view: CardView, card: Dictionary, i: int) -> void:
+	view.show_card(card, i + 1, true)
+	if not view.remove_pressed.is_connected(Game.queue_to_hand):
+		view.remove_pressed.connect(Game.queue_to_hand, CONNECT_DEFERRED)
+
+
+## Double-click a hand card -> spell zone. The ignored bool is to_queue's return value.
+func _on_hand_card_double_clicked(card: Dictionary) -> void:
+	Game.to_queue(card)
+
+
+## ✎ on a hand card. The designer (phase 9) will load the glyphs; for now only the name.
+func _on_card_edit_pressed(card: Dictionary) -> void:
+	%CardName.text = card.name
+
+
+func _on_deck_entry_input(event: InputEvent, card: Dictionary) -> void:
+	if event is InputEventMouseButton and event.double_click and event.button_index == MOUSE_BUTTON_LEFT:
+		Game.take_from_deck.call_deferred(card)  # deferred: see _configure_hand_card
 
 
 ## Reset board button.  (JS: $('#resetBtn').onclick in dragdrop.js)

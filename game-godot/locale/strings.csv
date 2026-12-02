@@ -62,3 +62,16 @@ LOG_DECK_EMPTY,Your deck is empty.
 LOG_HAND_FULL,Hand is full ({max}).
 LOG_DRAW,You draw {card}.
 LOG_BOARD_RESET,Board reset.
+LOG_TAKE_FROM_DECK,You take {card} from the deck.
+LOG_SPELL_ZONE_FULL,Spell zone is full ({max}).
+LOG_DECK_SHUFFLED,Deck shuffled.
+LOG_DECK_RESET,Deck reset to the sample cards.
+COUNT,({n})
+COUNT_OF,({n}/{max})
+CARD_GLYPHS_ONE,{n} glyph
+CARD_GLYPHS_MANY,{n} glyphs
+CARD_REMOVE_TOOLTIP,Back to hand
+CARD_EDIT_TOOLTIP,Load into designer
+DECK_EMPTY,"Empty. Add cards from the designer, saved cards, or drag a hand card here."
+DECK_ENTRY,{n}  {name}
+DECK_ENTRY_TOOLTIP,{chain}\n(double-click to draw this card)

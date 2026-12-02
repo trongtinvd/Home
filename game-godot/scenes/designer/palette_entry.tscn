@@ -1,0 +1,31 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/designer/palette_entry.gd" id="1_entry"]
+
+[node name="PaletteEntry" type="PanelContainer"]
+size_flags_horizontal = 3
+mouse_filter = 1
+mouse_default_cursor_shape = 2
+theme_type_variation = &"PaletteEntryEffect"
+script = ExtResource("1_entry")
+
+[node name="VBox" type="VBoxContainer" parent="."]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="EntryName" type="Label" parent="VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ChainNameEffect"
+text = "Node"
+
+[node name="Description" type="Label" parent="VBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(60, 0)
+layout_mode = 2
+theme_type_variation = &"PaletteDesc"
+text = "Description"
+autowrap_mode = 3
+text_overrun_behavior = 3
+max_lines_visible = 2

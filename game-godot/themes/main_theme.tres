@@ -533,6 +533,242 @@ border_color = Color(1, 1, 1, 1)
 shadow_color = Color(1, 1, 1, 0.6)
 shadow_size = 6
 
+[sub_resource type="StyleBoxFlat" id="chain_effect"]
+content_margin_left = 8.0
+content_margin_top = 5.0
+content_margin_right = 6.0
+content_margin_bottom = 5.0
+bg_color = Color(0.152941, 0.168627, 0.207843, 1.0)
+border_width_left = 4
+border_color = Color(0.898039, 0.32549, 0.294118, 1.0)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="chain_effect_bad"]
+content_margin_left = 8.0
+content_margin_top = 5.0
+content_margin_right = 6.0
+content_margin_bottom = 5.0
+bg_color = Color(0.231373, 0.133333, 0.14902, 1.0)
+border_width_left = 4
+border_color = Color(0.898039, 0.32549, 0.294118, 1.0)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="palette_effect"]
+content_margin_left = 9.0
+content_margin_top = 6.0
+content_margin_right = 9.0
+content_margin_bottom = 6.0
+bg_color = Color(0.152941, 0.168627, 0.207843, 1.0)
+border_width_left = 4
+border_color = Color(0.898039, 0.32549, 0.294118, 1.0)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="palette_effect_hover"]
+content_margin_left = 9.0
+content_margin_top = 6.0
+content_margin_right = 9.0
+content_margin_bottom = 6.0
+bg_color = Color(0.184314, 0.207843, 0.258824, 1.0)
+border_width_left = 4
+border_color = Color(0.898039, 0.32549, 0.294118, 1.0)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="chain_target"]
+content_margin_left = 8.0
+content_margin_top = 5.0
+content_margin_right = 6.0
+content_margin_bottom = 5.0
+bg_color = Color(0.152941, 0.168627, 0.207843, 1.0)
+border_width_left = 4
+border_color = Color(0.298039, 0.603922, 1, 1.0)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="chain_target_bad"]
+content_margin_left = 8.0
+content_margin_top = 5.0
+content_margin_right = 6.0
+content_margin_bottom = 5.0
+bg_color = Color(0.231373, 0.133333, 0.14902, 1.0)
+border_width_left = 4
+border_color = Color(0.298039, 0.603922, 1, 1.0)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="palette_target"]
+content_margin_left = 9.0
+content_margin_top = 6.0
+content_margin_right = 9.0
+content_margin_bottom = 6.0
+bg_color = Color(0.152941, 0.168627, 0.207843, 1.0)
+border_width_left = 4
+border_color = Color(0.298039, 0.603922, 1, 1.0)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="palette_target_hover"]
+content_margin_left = 9.0
+content_margin_top = 6.0
+content_margin_right = 9.0
+content_margin_bottom = 6.0
+bg_color = Color(0.184314, 0.207843, 0.258824, 1.0)
+border_width_left = 4
+border_color = Color(0.298039, 0.603922, 1, 1.0)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="chain_value"]
+content_margin_left = 8.0
+content_margin_top = 5.0
+content_margin_right = 6.0
+content_margin_bottom = 5.0
+bg_color = Color(0.152941, 0.168627, 0.207843, 1.0)
+border_width_left = 4
+border_color = Color(0.968627, 0.470588, 0.729412, 1.0)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="chain_value_bad"]
+content_margin_left = 8.0
+content_margin_top = 5.0
+content_margin_right = 6.0
+content_margin_bottom = 5.0
+bg_color = Color(0.231373, 0.133333, 0.14902, 1.0)
+border_width_left = 4
+border_color = Color(0.968627, 0.470588, 0.729412, 1.0)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="palette_value"]
+content_margin_left = 9.0
+content_margin_top = 6.0
+content_margin_right = 9.0
+content_margin_bottom = 6.0
+bg_color = Color(0.152941, 0.168627, 0.207843, 1.0)
+border_width_left = 4
+border_color = Color(0.968627, 0.470588, 0.729412, 1.0)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="palette_value_hover"]
+content_margin_left = 9.0
+content_margin_top = 6.0
+content_margin_right = 9.0
+content_margin_bottom = 6.0
+bg_color = Color(0.184314, 0.207843, 0.258824, 1.0)
+border_width_left = 4
+border_color = Color(0.968627, 0.470588, 0.729412, 1.0)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="chain_role"]
+content_margin_left = 8.0
+content_margin_top = 1.0
+content_margin_right = 8.0
+content_margin_bottom = 1.0
+bg_color = Color(0.0588235, 0.0666667, 0.0823529, 1.0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227451, 0.25098, 0.301961, 1.0)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="chain_input"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+bg_color = Color(0.0784314, 0.0862745, 0.105882, 1.0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227451, 0.25098, 0.301961, 1.0)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="chain_input_hover"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+bg_color = Color(0.0784314, 0.0862745, 0.105882, 1.0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.345098, 0.65098, 1, 1.0)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="chain_empty_over"]
+content_margin_left = 12.0
+content_margin_top = 12.0
+content_margin_right = 12.0
+content_margin_bottom = 12.0
+bg_color = Color(0.141176, 0.164706, 0.215686, 1.0)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.345098, 0.65098, 1, 1.0)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="chain_empty"]
+content_margin_left = 12.0
+content_margin_top = 12.0
+content_margin_right = 12.0
+content_margin_bottom = 12.0
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.227451, 0.25098, 0.301961, 1.0)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
 [resource]
 default_font_size = 15
 Button/colors/font_color = Color(0.913725, 0.921569, 0.941176, 1)
@@ -717,3 +953,82 @@ StackPrompt/colors/font_color = Color(1, 0.847059, 0.4, 1)
 TargetMenuTitle/base_type = &"Label"
 TargetMenuTitle/colors/font_color = Color(0.603922, 0.631373, 0.690196, 1)
 TargetMenuTitle/font_sizes/font_size = 12
+ChainNodeEffect/base_type = &"PanelContainer"
+ChainNodeEffect/styles/panel = SubResource("chain_effect")
+ChainNodeEffectBad/base_type = &"ChainNodeEffect"
+ChainNodeEffectBad/styles/panel = SubResource("chain_effect_bad")
+ChainNameEffect/base_type = &"Label"
+ChainNameEffect/colors/font_color = Color(0.898039, 0.32549, 0.294118, 1.0)
+ChainNameEffect/font_sizes/font_size = 14
+PaletteEntryEffect/base_type = &"PanelContainer"
+PaletteEntryEffect/styles/panel = SubResource("palette_effect")
+PaletteEntryEffectHover/base_type = &"PaletteEntryEffect"
+PaletteEntryEffectHover/styles/panel = SubResource("palette_effect_hover")
+PaletteCategoryEffect/base_type = &"Label"
+PaletteCategoryEffect/colors/font_color = Color(0.898039, 0.32549, 0.294118, 1.0)
+PaletteCategoryEffect/font_sizes/font_size = 12
+ChainNodeTarget/base_type = &"PanelContainer"
+ChainNodeTarget/styles/panel = SubResource("chain_target")
+ChainNodeTargetBad/base_type = &"ChainNodeTarget"
+ChainNodeTargetBad/styles/panel = SubResource("chain_target_bad")
+ChainNameTarget/base_type = &"Label"
+ChainNameTarget/colors/font_color = Color(0.298039, 0.603922, 1, 1.0)
+ChainNameTarget/font_sizes/font_size = 14
+PaletteEntryTarget/base_type = &"PanelContainer"
+PaletteEntryTarget/styles/panel = SubResource("palette_target")
+PaletteEntryTargetHover/base_type = &"PaletteEntryTarget"
+PaletteEntryTargetHover/styles/panel = SubResource("palette_target_hover")
+PaletteCategoryTarget/base_type = &"Label"
+PaletteCategoryTarget/colors/font_color = Color(0.298039, 0.603922, 1, 1.0)
+PaletteCategoryTarget/font_sizes/font_size = 12
+ChainNodeValue/base_type = &"PanelContainer"
+ChainNodeValue/styles/panel = SubResource("chain_value")
+ChainNodeValueBad/base_type = &"ChainNodeValue"
+ChainNodeValueBad/styles/panel = SubResource("chain_value_bad")
+ChainNameValue/base_type = &"Label"
+ChainNameValue/colors/font_color = Color(0.968627, 0.470588, 0.729412, 1.0)
+ChainNameValue/font_sizes/font_size = 14
+PaletteEntryValue/base_type = &"PanelContainer"
+PaletteEntryValue/styles/panel = SubResource("palette_value")
+PaletteEntryValueHover/base_type = &"PaletteEntryValue"
+PaletteEntryValueHover/styles/panel = SubResource("palette_value_hover")
+PaletteCategoryValue/base_type = &"Label"
+PaletteCategoryValue/colors/font_color = Color(0.968627, 0.470588, 0.729412, 1.0)
+PaletteCategoryValue/font_sizes/font_size = 12
+ChainRole/base_type = &"Label"
+ChainRole/colors/font_color = Color(0.603922, 0.631373, 0.690196, 1.0)
+ChainRole/font_sizes/font_size = 12
+ChainRole/styles/normal = SubResource("chain_role")
+ChainGrip/base_type = &"Label"
+ChainGrip/colors/font_color = Color(0.603922, 0.631373, 0.690196, 0.7)
+ChainGrip/font_sizes/font_size = 15
+ChainParamLabel/base_type = &"Label"
+ChainParamLabel/colors/font_color = Color(0.603922, 0.631373, 0.690196, 1.0)
+ChainParamLabel/font_sizes/font_size = 12
+ChainWarning/base_type = &"Label"
+ChainWarning/colors/font_color = Color(1, 0.847059, 0.4, 1.0)
+ChainWarning/font_sizes/font_size = 12
+ChainError/base_type = &"Label"
+ChainError/colors/font_color = Color(1, 0.482353, 0.447059, 1.0)
+ChainError/font_sizes/font_size = 12
+ChainLineEdit/base_type = &"LineEdit"
+ChainLineEdit/font_sizes/font_size = 14
+ChainLineEdit/styles/normal = SubResource("chain_input")
+ChainLineEdit/styles/focus = SubResource("chain_input_hover")
+ChainOption/base_type = &"OptionButton"
+ChainOption/font_sizes/font_size = 14
+ChainOption/styles/normal = SubResource("chain_input")
+ChainOption/styles/hover = SubResource("chain_input_hover")
+ChainOption/styles/pressed = SubResource("chain_input_hover")
+ChainOption/styles/focus = SubResource("chain_input_hover")
+ChainEmpty/base_type = &"Label"
+ChainEmpty/colors/font_color = Color(0.603922, 0.631373, 0.690196, 1.0)
+ChainEmpty/font_sizes/font_size = 13
+ChainEmpty/styles/normal = SubResource("chain_empty")
+ChainEmptyOver/base_type = &"ChainEmpty"
+ChainEmptyOver/styles/normal = SubResource("chain_empty_over")
+ChainDrop/colors/line = Color(0.345098, 0.65098, 1, 1.0)
+ChainDrop/constants/indent = 22
+PaletteDesc/base_type = &"Label"
+PaletteDesc/colors/font_color = Color(0.603922, 0.631373, 0.690196, 1.0)
+PaletteDesc/font_sizes/font_size = 12

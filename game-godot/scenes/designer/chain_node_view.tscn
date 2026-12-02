@@ -1,0 +1,74 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/designer/chain_node_view.gd" id="1_chain"]
+
+[node name="ChainNodeView" type="MarginContainer"]
+mouse_filter = 1
+script = ExtResource("1_chain")
+
+[node name="Panel" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 1
+theme_type_variation = &"ChainNodeEffect"
+
+[node name="VBox" type="VBoxContainer" parent="Panel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 4
+
+[node name="Head" type="HBoxContainer" parent="Panel/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="Handle" type="HBoxContainer" parent="Panel/VBox/Head"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 30)
+layout_mode = 2
+mouse_filter = 1
+mouse_default_cursor_shape = 13
+theme_override_constants/separation = 6
+
+[node name="Grip" type="Label" parent="Panel/VBox/Head/Handle"]
+layout_mode = 2
+theme_type_variation = &"ChainGrip"
+text = "⠿"
+
+[node name="NodeName" type="Label" parent="Panel/VBox/Head/Handle"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ChainNameEffect"
+text = "Node"
+
+[node name="Role" type="Label" parent="Panel/VBox/Head/Handle"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 4
+theme_type_variation = &"ChainRole"
+text = "Role"
+
+[node name="Params" type="HFlowContainer" parent="Panel/VBox/Head"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 4
+
+[node name="RemoveButton" type="Button" parent="Panel/VBox/Head"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(26, 26)
+layout_mode = 2
+size_flags_vertical = 4
+theme_type_variation = &"CardIconButton"
+tooltip_text = "CHAIN_REMOVE_TOOLTIP"
+focus_mode = 0
+text = "✕"
+
+[node name="Notes" type="VBoxContainer" parent="Panel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2

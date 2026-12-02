@@ -1,7 +1,7 @@
 class_name CardCheck
 extends RefCounted
 ## Static check of a card, without playing it.  (JS: analyze / cardErrors in designer.js)
-## Rules.play_all uses errors() to fizzle illegal cards; the designer (phase 9) will show
+## Rules.play_all uses errors() to fizzle illegal cards; the designer (phase 9) shows
 ## analyze() per node (indent, role, warnings, errors).
 ##
 ## Only static functions: CardCheck.errors(glyphs), no instance needed.
@@ -43,7 +43,7 @@ static func errors(list: Array) -> Array[String]:
 	var an := analyze(list)
 	for i in list.size():
 		for text in an[i].err:
-			e.append(_t("CHECK_ERROR_LINE", {"node": Glyphs.DEFS[list[i].id].n, "n": i + 1, "text": text}))
+			e.append(_t("CHECK_ERROR_LINE", {"node": Glyphs.name_of(list[i].id), "n": i + 1, "text": text}))
 	if not list.any(func(g): return Glyphs.category(g.id) == "effect"):
 		e.append(_t("CHECK_NO_ABILITY"))
 	return e
@@ -70,14 +70,14 @@ static func _take_args(list: Array, out: Array, k: int, depth: int) -> int:
 static func _take(list: Array, out: Array, i: int, depth: int, want: String, label: String, owner: int) -> int:
 	if i >= list.size() or not Glyphs.fits(want, list[i].id):
 		if want == "tgt":
-			out[owner].warn.append(_t("CHECK_NO_TARGET", {"label": label}))
+			out[owner].warn.append(_t("CHECK_NO_TARGET", {"label": _t(label)}))
 		elif want == "eff":
-			out[owner].err.append(_t("CHECK_MISSING_ABILITY", {"label": label}))
+			out[owner].err.append(_t("CHECK_MISSING_ABILITY", {"label": _t(label)}))
 		elif want != "type":
-			out[owner].err.append(_t("CHECK_MISSING_INPUT", {"label": label, "want": _t("CHECK_WANT_" + want.to_upper())}))
+			out[owner].err.append(_t("CHECK_MISSING_INPUT", {"label": _t(label), "want": _t("CHECK_WANT_" + want.to_upper())}))
 		return i
 	out[i].depth = depth
-	out[i].role = "→ " + label
+	out[i].role = _t(label)  # the designer shows it as a pill; the web had "→ " in front
 	if want == "num" and list[i].id == "string":
 		out[i].err.append(_t("CHECK_STRING_NOT_NUMBER"))
 	return _take_args(list, out, i, depth + 1)

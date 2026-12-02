@@ -7,10 +7,15 @@ extends Node
 ##
 ## A node on a card is a plain Dictionary: { "id": "value", "p": { "mode": "num", "num": 3 } }
 ## That is the same shape as the web version, so saved and exported cards stay compatible.
+##
+## Since phase 9 every text a player reads (names, descriptions, field labels, dropdown
+## options, chip labels) is a translation key in locale/strings.csv. This file only holds
+## the keys; tr() turns them into text. Ids and option VALUES ("enemy", "num"...) are data,
+## they are saved on cards, so they never change with the language.
 
 
-## Categories, in palette order: [id, title].  (JS: CATS)
-const CATS := [["effect", "Effects"], ["target", "Targets"], ["value", "Values"]]
+## Categories, in palette order: [id, title key].  (JS: CATS)
+const CATS := [["effect", "CAT_EFFECT"], ["target", "CAT_TARGET"], ["value", "CAT_VALUE"]]
 
 ## Category colors (from base.css), for chips and the palette.
 const CAT_COLORS := {
@@ -19,80 +24,89 @@ const CAT_COLORS := {
 	"value": Color("#f778ba"),
 }
 
-## Every node type: id -> { n = name, c = category, d = description }.  (JS: G, filled by def())
-## Dictionaries keep insertion order, so this is also the palette order.
+## Every node type: id -> { c = category }. Dictionaries keep insertion order, so this is
+## also the palette order.  (JS: G, filled by def())
+## Name and description are the keys GLYPH_<ID> and GLYPH_<ID>_DESC: see name_of() / description().
 const DEFS := {
-	"summon": {"n": "Summon", "c": "effect", "d": "Summon(Zone, Name, Power, HP). Creates a creature on the Zone target. Fails if there is no target or it is not an empty zone (a player, or a zone with a creature). Power and HP are rounded down; with 0 or less HP it enters and dies at once."},
-	"magicdmg": {"n": "Magic damage", "c": "effect", "d": "Magic damage(Target, Damage). Deals Damage (rounded down) to the target. Fails if there is no target or it is an empty zone. 0 damage still counts as a success."},
-	"then": {"n": "Then", "c": "effect", "d": "Then(A, B). Runs ability A; only if it succeeds runs ability B. Succeeds only if both succeed. Can be nested: Then, Then, A, B, C."},
-	"manual": {"n": "Target", "c": "target", "d": "Gives a target you pick. Without an Object type below it, anything can be picked (any zone, object or player)."},
-	"auto": {"n": "Auto target", "c": "target", "d": "Gives a random target from anything (any zone, object or player). An Object type below it limits what it can pick."},
-	"tme": {"n": "Me", "c": "target", "d": "Gives you (your player) as the target."},
-	"topp": {"n": "Opponent", "c": "target", "d": "Gives the opponent (their player) as the target."},
-	"copyt": {"n": "Copy target", "c": "target", "d": "Gives the most recent target already picked on this card, without picking again. Nothing picked yet: no target."},
-	"objtype": {"n": "Object type", "c": "target", "d": "Optional input of Target / Auto target: what it is allowed to pick (side + kind)."},
-	"value": {"n": "Value", "c": "value", "d": "A number: typed in, a stat of a target (target input below it), or a count (hand, graveyard, creatures)."},
-	"string": {"n": "String", "c": "value", "d": "Text: typed in, or the name of a target (target input below it). May be empty. Never gives a number."},
-	"math2": {"n": "Math", "c": "value", "d": "Math(A, B): combines two values into one. Can be nested."},
-	"groupstat": {"n": "Group stat", "c": "value", "d": "Reads a stat from every creature in a group and combines them into one value: greatest, lowest, total, average or count. An empty group gives 0."},
-	"round": {"n": "Round", "c": "value", "d": "Round(A): rounds a value to a whole number: up, down, or to the nearest."},
+	"summon": {"c": "effect"},
+	"magicdmg": {"c": "effect"},
+	"then": {"c": "effect"},
+	"manual": {"c": "target"},
+	"auto": {"c": "target"},
+	"tme": {"c": "target"},
+	"topp": {"c": "target"},
+	"copyt": {"c": "target"},
+	"objtype": {"c": "target"},
+	"value": {"c": "value"},
+	"string": {"c": "value"},
+	"math2": {"c": "value"},
+	"groupstat": {"c": "value"},
+	"round": {"c": "value"},
 }
 
+## The four stats, as dropdown options (value, text key). Value and Group stat share them.
+const STAT_OPTIONS := [["hp", "STAT_NAME_HP"], ["power", "STAT_NAME_POWER"], ["maxhp", "STAT_NAME_MAXHP"], ["shield", "STAT_NAME_SHIELD"]]
+
 ## Editable parameters of each node type.  (JS: P)
-## Each one: { key, label, default, type ("select" | "number" | "text"), options = [[value, text], ...], show }
+## Each one: { key, label (text key), default, type ("select" | "number" | "text"),
+##             options = [[value, text key], ...], show }
 ## "show" is optional: a lambda that gets the node's p and says whether the field is visible.
 ## (It has to be a var, not a const: lambdas are not constant values.)
 var PARAMS := {
 	"objtype": [
-		{"key": "side", "label": "Side", "default": "enemy", "type": "select",
-			"options": [["any", "Any side"], ["enemy", "Enemy"], ["mine", "Mine"]]},
-		{"key": "kind", "label": "Kind", "default": "creature", "type": "select",
-			"options": [["creature", "Creature"], ["player", "Player"], ["unit", "Creature or player"], ["empty", "Empty zone"], ["zone", "Any zone"], ["any", "Anything (zone, object or player)"]]},
+		{"key": "side", "label": "PARAM_SIDE", "default": "enemy", "type": "select",
+			"options": [["any", "OPT_SIDE_ANY"], ["enemy", "OPT_SIDE_ENEMY"], ["mine", "OPT_SIDE_MINE"]]},
+		{"key": "kind", "label": "PARAM_KIND", "default": "creature", "type": "select",
+			"options": [["creature", "OPT_KIND_CREATURE"], ["player", "OPT_KIND_PLAYER"], ["unit", "OPT_KIND_UNIT"],
+				["empty", "OPT_KIND_EMPTY"], ["zone", "OPT_KIND_ZONE"], ["any", "OPT_KIND_ANY"]]},
 	],
 	"value": [
-		{"key": "mode", "label": "Source", "default": "num", "type": "select",
-			"options": [["num", "Number"], ["stat", "Stat of a target"], ["hand", "Cards in hand"], ["gy", "Cards in graveyard"], ["mine", "My creatures"], ["enemy", "Enemy creatures"]]},
-		{"key": "stat", "label": "Stat", "default": "hp", "type": "select",
-			"options": [["hp", "HP"], ["power", "Power"], ["maxhp", "Max HP"], ["shield", "Shield"]],
+		{"key": "mode", "label": "PARAM_SOURCE", "default": "num", "type": "select",
+			"options": [["num", "OPT_VALUE_NUM"], ["stat", "OPT_VALUE_STAT"], ["hand", "OPT_VALUE_HAND"],
+				["gy", "OPT_VALUE_GY"], ["mine", "OPT_VALUE_MINE"], ["enemy", "OPT_VALUE_ENEMY"]]},
+		{"key": "stat", "label": "PARAM_STAT", "default": "hp", "type": "select",
+			"options": STAT_OPTIONS,
 			"show": func(p): return p.mode == "stat"},
-		{"key": "num", "label": "Number", "default": 3, "type": "number",
+		{"key": "num", "label": "PARAM_NUMBER", "default": 3, "type": "number",
 			"show": func(p): return p.mode == "num"},
 	],
 	"string": [
-		{"key": "mode", "label": "Source", "default": "text", "type": "select",
-			"options": [["text", "Typed text"], ["name", "Name of a target"]]},
-		{"key": "text", "label": "Text", "default": "Creature", "type": "text",
+		{"key": "mode", "label": "PARAM_SOURCE", "default": "text", "type": "select",
+			"options": [["text", "OPT_STRING_TEXT"], ["name", "OPT_STRING_NAME"]]},
+		{"key": "text", "label": "PARAM_TEXT", "default": "Creature", "type": "text",
 			"show": func(p): return p.mode == "text"},
 	],
 	"groupstat": [
-		{"key": "group", "label": "Group", "default": "enemy", "type": "select",
-			"options": [["enemy", "Enemy creatures"], ["mine", "My creatures"], ["all", "All creatures"]]},
-		{"key": "agg", "label": "Combine", "default": "max", "type": "select",
-			"options": [["max", "Greatest"], ["min", "Lowest"], ["sum", "Total"], ["avg", "Average"], ["count", "Count"]]},
-		{"key": "stat", "label": "Stat", "default": "power", "type": "select",
-			"options": [["power", "Power"], ["hp", "HP"], ["maxhp", "Max HP"], ["shield", "Shield"]],
+		{"key": "group", "label": "PARAM_GROUP", "default": "enemy", "type": "select",
+			"options": [["enemy", "OPT_GROUP_ENEMY"], ["mine", "OPT_GROUP_MINE"], ["all", "OPT_GROUP_ALL"]]},
+		{"key": "agg", "label": "PARAM_COMBINE", "default": "max", "type": "select",
+			"options": [["max", "OPT_AGG_MAX"], ["min", "OPT_AGG_MIN"], ["sum", "OPT_AGG_SUM"],
+				["avg", "OPT_AGG_AVG"], ["count", "OPT_AGG_COUNT"]]},
+		{"key": "stat", "label": "PARAM_STAT", "default": "power", "type": "select",
+			"options": [STAT_OPTIONS[1], STAT_OPTIONS[0], STAT_OPTIONS[2], STAT_OPTIONS[3]],
 			"show": func(p): return p.agg != "count"},
 	],
 	"round": [
-		{"key": "mode", "label": "Round", "default": "up", "type": "select",
-			"options": [["up", "Up"], ["down", "Down"], ["near", "To nearest"]]},
+		{"key": "mode", "label": "PARAM_ROUND", "default": "up", "type": "select",
+			"options": [["up", "OPT_ROUND_UP"], ["down", "OPT_ROUND_DOWN"], ["near", "OPT_ROUND_NEAR"]]},
 	],
 	"math2": [
-		{"key": "op", "label": "Operation", "default": "add", "type": "select",
-			"options": [["add", "A + B"], ["sub", "A − B"], ["mul", "A × B"], ["div", "A ÷ B"], ["mod", "A mod B"], ["pow", "A ^ B (power)"], ["log", "log of A, base B"], ["min", "min(A, B)"], ["max", "max(A, B)"]]},
+		{"key": "op", "label": "PARAM_OPERATION", "default": "add", "type": "select",
+			"options": [["add", "OPT_OP_ADD"], ["sub", "OPT_OP_SUB"], ["mul", "OPT_OP_MUL"], ["div", "OPT_OP_DIV"],
+				["mod", "OPT_OP_MOD"], ["pow", "OPT_OP_POW"], ["log", "OPT_OP_LOG"], ["min", "OPT_OP_MIN"], ["max", "OPT_OP_MAX"]]},
 	],
 }
 
-## Inputs of each node, in order: [kind, label].  (JS: ARGS)
+## Inputs of each node, in order: [kind, label key].  (JS: ARGS)
 ## Kinds: "eff" (ability), "tgt" (target), "type" (Object type), "num" (number), "str" (text).
 const ARGS := {
-	"summon": [["tgt", "Zone"], ["str", "Name"], ["num", "Power"], ["num", "HP"]],
-	"magicdmg": [["tgt", "Target"], ["num", "Damage"]],
-	"then": [["eff", "First"], ["eff", "Then"]],
-	"manual": [["type", "Allowed"]],
-	"auto": [["type", "Allowed"]],
-	"math2": [["num", "A"], ["num", "B"]],
-	"round": [["num", "Value"]],
+	"summon": [["tgt", "ARG_ZONE"], ["str", "ARG_NAME"], ["num", "ARG_POWER"], ["num", "ARG_HP"]],
+	"magicdmg": [["tgt", "ARG_TARGET"], ["num", "ARG_DAMAGE"]],
+	"then": [["eff", "ARG_FIRST"], ["eff", "ARG_THEN"]],
+	"manual": [["type", "ARG_ALLOWED"]],
+	"auto": [["type", "ARG_ALLOWED"]],
+	"math2": [["num", "ARG_A"], ["num", "ARG_B"]],
+	"round": [["num", "ARG_VALUE"]],
 }
 
 ## Input kinds that may be missing: the ability just fails when it runs.  (JS: OPTIONAL)
@@ -108,9 +122,9 @@ const EXPRESSIONS := ["value", "string", "math2", "groupstat", "round", "manual"
 ## The inputs of one node on a card. Value and String only take a target in their "stat" / "name" modes.  (JS: argsOf)
 func args_of(g: Dictionary) -> Array:
 	if g.id == "value":
-		return [["tgt", "Of"]] if g.p.get("mode") == "stat" else []
+		return [["tgt", "ARG_OF"]] if g.p.get("mode") == "stat" else []
 	if g.id == "string":
-		return [["tgt", "Of"]] if g.p.get("mode") == "name" else []
+		return [["tgt", "ARG_OF"]] if g.p.get("mode") == "name" else []
 	return ARGS.get(g.id, [])
 
 
@@ -129,6 +143,16 @@ func fits(want: String, id: String) -> bool:
 ## Category of a node id ("effect", "target" or "value"), or "" if the id is unknown.
 func category(id: String) -> String:
 	return DEFS[id].c if DEFS.has(id) else ""
+
+
+## Translated name of a node type: "Summon", "Magic damage"...  (JS: G[id].n)
+func name_of(id: String) -> String:
+	return tr("GLYPH_" + id.to_upper()) if DEFS.has(id) else tr("GLYPH_UNKNOWN")
+
+
+## Translated description of a node type (palette and chip tooltips).  (JS: G[id].d)
+func description(id: String) -> String:
+	return tr("GLYPH_" + id.to_upper() + "_DESC") if DEFS.has(id) else ""
 
 
 ## Default parameter values of a node type.  (JS: defaults)
@@ -157,15 +181,19 @@ func visible_params(g: Dictionary) -> Array:
 
 
 # ---------- labels ----------
+# Value -> text key tables. Unknown values (a card saved with a source that no longer
+# exists) fall back to "?" or REMOVED_SOURCE.
 
-const SIDE_TEXT := {"any": "", "enemy": "enemy ", "mine": "my "}
-const KIND_TEXT := {"creature": "creature", "player": "player", "unit": "creature or player", "empty": "empty zone", "zone": "zone", "any": "anything"}
-const VALUE_SOURCE := {"num": "", "stat": "", "hand": "hand size", "gy": "graveyard size", "mine": "my creatures", "enemy": "enemy creatures"}
-const STAT_TEXT := {"hp": "HP", "power": "Power", "maxhp": "Max HP", "shield": "Shield"}
-const ROUND_TEXT := {"up": "up", "down": "down", "near": "to nearest"}
+const SIDE_KEYS := {"any": "TYPE_SIDE_ANY", "enemy": "TYPE_SIDE_ENEMY", "mine": "TYPE_SIDE_MINE"}
+const KIND_KEYS := {"creature": "KIND_CREATURE", "player": "KIND_PLAYER", "unit": "KIND_UNIT",
+	"empty": "KIND_EMPTY", "zone": "KIND_ZONE", "any": "KIND_ANY"}
+const VALUE_SOURCE_KEYS := {"hand": "VALUE_SRC_HAND", "gy": "VALUE_SRC_GY", "mine": "VALUE_SRC_MINE", "enemy": "VALUE_SRC_ENEMY"}
+const STAT_KEYS := {"hp": "STAT_NAME_HP", "power": "STAT_NAME_POWER", "maxhp": "STAT_NAME_MAXHP", "shield": "STAT_NAME_SHIELD"}
+const ROUND_KEYS := {"up": "ROUND_UP", "down": "ROUND_DOWN", "near": "ROUND_NEAR"}
+const GROUP_KEYS := {"enemy": "GROUP_ENEMY", "mine": "GROUP_MINE", "all": "GROUP_ALL"}
+const AGG_KEYS := {"max": "AGG_MAX", "min": "AGG_MIN", "sum": "AGG_SUM", "avg": "AGG_AVG"}
+## Math symbols are the same in every language, so they stay here.
 const OPS := {"add": "+", "sub": "−", "mul": "×", "div": "÷", "mod": "mod", "pow": "^", "log": "log", "min": "min", "max": "max"}
-const GROUP_TEXT := {"enemy": "enemy creatures", "mine": "my creatures", "all": "all creatures"}
-const AGG_TEXT := {"max": "greatest", "min": "lowest", "sum": "total", "avg": "average"}
 
 
 ## A number as text the way JS prints it: 3.0 -> "3", 2.5 -> "2.5".
@@ -176,41 +204,57 @@ func num_text(x) -> String:
 	return str(x)
 
 
+## Look a value up in a table of text keys and translate it ("?" if unknown).
+func _text(keys: Dictionary, value) -> String:
+	return tr(keys[value]) if keys.has(value) else "?"
+
+
+## Translated stat name: "HP", "Power"...
+func stat_name(stat) -> String:
+	return _text(STAT_KEYS, stat)
+
+
+## Translated rounding mode for logs: "up", "down", "to nearest".
+func round_text(mode) -> String:
+	return _text(ROUND_KEYS, mode)
+
+
 ## "enemy creature", "my empty zone", ...  (JS: tlbl)
 func type_label(p: Dictionary) -> String:
-	return SIDE_TEXT.get(p.get("side"), "") + KIND_TEXT.get(p.get("kind"), "?")
+	return tr(SIDE_KEYS.get(p.get("side"), "TYPE_SIDE_ANY")).format({"kind": _text(KIND_KEYS, p.get("kind"))})
 
 
 ## "3", "HP of", "hand size", ...  (JS: vlbl)
 func value_label(p: Dictionary) -> String:
 	match p.get("mode"):
 		"num": return num_text(p.get("num", 0))
-		"stat": return STAT_TEXT.get(p.get("stat"), "?") + " of"
-	return VALUE_SOURCE.get(p.get("mode"), "(removed source)")
+		"stat": return tr("VALUE_STAT_OF").format({"stat": stat_name(p.get("stat"))})
+	return tr(VALUE_SOURCE_KEYS.get(p.get("mode"), "REMOVED_SOURCE"))
 
 
 ## "greatest Power of enemy creatures", "count of my creatures", ...  (JS: glbl)
 func group_label(p: Dictionary) -> String:
+	var group := _text(GROUP_KEYS, p.get("group"))
 	if p.get("agg") == "count":
-		return "count of " + GROUP_TEXT.get(p.get("group"), "?")
-	return AGG_TEXT.get(p.get("agg"), "?") + " " + STAT_TEXT.get(p.get("stat"), "?") + " of " + GROUP_TEXT.get(p.get("group"), "?")
+		return tr("GROUP_COUNT_OF").format({"group": group})
+	return tr("GROUP_AGG_OF").format({"agg": _text(AGG_KEYS, p.get("agg")), "stat": stat_name(p.get("stat")), "group": group})
 
 
 ## "\"Wolf\"", "name of", ...  (JS: slbl)
 func string_label(p: Dictionary) -> String:
 	match p.get("mode"):
-		"text": return "\"" + str(p.get("text", "")) + "\""
-		"name": return "name of"
-	return "(removed source)"
+		"text": return tr("STRING_QUOTED").format({"text": str(p.get("text", ""))})
+		"name": return tr("STRING_NAME_OF")
+	return tr("REMOVED_SOURCE")
 
 
 ## Short text for a node, as shown on chips: "Value 4", "Math +", "Type: enemy creature", "Summon".  (JS: lbl)
 func label(g: Dictionary) -> String:
 	match g.id:
-		"objtype": return "Type: " + type_label(g.p)
-		"value": return "Value " + value_label(g.p)
-		"string": return "String " + string_label(g.p)
-		"math2": return "Math " + OPS.get(g.p.get("op"), "?")
-		"groupstat": return "Group stat: " + group_label(g.p)
-		"round": return "Round " + ROUND_TEXT.get(g.p.get("mode"), "?")
-	return DEFS[g.id].n if DEFS.has(g.id) else "(unknown node)"
+		"objtype": return tr("LBL_TYPE").format({"v": type_label(g.p)})
+		"value": return tr("LBL_VALUE").format({"v": value_label(g.p)})
+		"string": return tr("LBL_STRING").format({"v": string_label(g.p)})
+		"math2": return tr("LBL_MATH").format({"v": OPS.get(g.p.get("op"), "?")})
+		"groupstat": return tr("LBL_GROUPSTAT").format({"v": group_label(g.p)})
+		"round": return tr("LBL_ROUND").format({"v": round_text(g.p.get("mode"))})
+	return name_of(g.id)

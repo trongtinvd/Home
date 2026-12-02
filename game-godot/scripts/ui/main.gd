@@ -8,6 +8,8 @@ extends Control
 ##   - Player actions (draw, drag a card, Play...) go through the EventPlayer too: while
 ##     something is still playing they wait in its queue and are drawn as "pending".
 ##   - When a card asks for a target, a "choose" event starts target picking (phase 8).
+##   - The card designer (phase 9) is its own Node, CardDesigner; new cards it makes go
+##     through the same action queue ("add_to_hand" / "add_to_deck").
 ##
 ## Looks (colors, font sizes) come from themes/main_theme.tres, texts from
 ## locale/strings.csv. This script only decides WHAT is shown.
@@ -25,6 +27,7 @@ var _drop_targets := {}
 
 var _player := EventPlayer.new()
 var _menu := TargetMenu.new()
+var _designer := CardDesigner.new()
 ## The stack bar's chips, in a flow container so a long card wraps instead of widening the page.
 var _stack_chips := HFlowContainer.new()
 ## The last snapshot shown (Game.snapshot()).
@@ -37,6 +40,7 @@ var _request: TargetRequest = null
 
 func _ready() -> void:
 	add_child(_player)
+	add_child(_designer)
 	add_child(_menu)  # added last, so it is drawn on top of everything
 	_player.event_played.connect(_on_event_played)
 	_player.pending_changed.connect(_refresh)
@@ -48,6 +52,9 @@ func _ready() -> void:
 
 	_build_board()
 	_setup_drop_targets()
+	_designer.setup(%CardName, %Chain, %DesignError, %AddHandButton, %AddDeckButton,
+			%ClearChainButton, %Palette)
+	_designer.add_requested.connect(_on_design_add_requested)
 
 	# Every button just queues an action (see _do). bind() adds the action type as argument.
 	%DeckPile.pressed.connect(_do.bind("draw_top"))
@@ -175,6 +182,13 @@ func _with_pending(state: Dictionary) -> Dictionary:
 			"gy_to_hand":
 				while s.gy and s.hand.size() < Game.HAND_MAX:
 					_move(s.gy[0], s.gy, s.hand)
+			"add_to_hand":  # a new card from the designer: it isn't in any list yet
+				if s.hand.size() < Game.HAND_MAX:
+					s.hand.push_back(a.card)
+					_pending[a.card.card_id] = true
+			"add_to_deck":
+				s.deck.push_back(a.card)
+				_pending[a.card.card_id] = true
 	return s
 
 
@@ -284,9 +298,20 @@ func _on_queue_card_removed(card: Dictionary) -> void:
 	_do("queue_to_hand", card)
 
 
-## ✎ on a hand card. The designer (phase 9) will load the glyphs; for now only the name.
+## ✎ on a hand card: load a copy of it into the designer.
 func _on_card_edit_pressed(card: Dictionary) -> void:
-	%CardName.text = card.name
+	_designer.load_card(card)
+
+
+## Add to hand / Add to deck in the designer. The card is made now (so it has its card_id
+## and can be drawn as pending), and added when the action runs.  (JS: #addHand / #addDeck)
+func _on_design_add_requested(where: String, card_name: String, glyphs: Array) -> void:
+	if card_name == "":
+		# "Card N", N = library size + 1, counting cards still waiting in the queue too.
+		var waiting := _player.pending_actions().filter(
+				func(a): return a.type in ["add_to_hand", "add_to_deck"]).size()
+		card_name = tr("CARD_DEFAULT_NAME").format({"n": Game.lib.size() + 1 + waiting})
+	_do("add_to_hand" if where == "hand" else "add_to_deck", Game.mk(card_name, glyphs))
 
 
 func _on_deck_entry_input(event: InputEvent, card: Dictionary) -> void:

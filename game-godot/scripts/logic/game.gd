@@ -112,6 +112,8 @@ func run_action(a: Dictionary) -> void:
 		"gy_to_hand": gy_to_hand()
 		"shuffle_deck": shuffle_deck()
 		"reset_deck": reset_deck_to_samples()
+		"add_to_hand": add_to_hand(a.card)
+		"add_to_deck": add_to_deck(a.card)
 
 
 ## Play button: resolve the spell zone.  (JS: playAll)
@@ -315,6 +317,42 @@ func shuffle_deck() -> void:
 	deck.shuffle()
 	game_log("LOG_DECK_SHUFFLED", "sys")
 	state()
+
+
+## A new card from the card designer -> hand. It also goes into the library.  (JS: #addHand)
+## `card` comes from mk(), so it already has its card_id (the UI shows it as pending).
+func add_to_hand(card: Dictionary) -> bool:
+	if busy:
+		return false
+	var errors := CardCheck.errors(card.glyphs)
+	if errors:
+		game_log("LOG_ILLEGAL_CARD", "hit", {"error": errors[0]})
+		return false
+	if hand.size() >= HAND_MAX:
+		game_log("LOG_HAND_FULL", "dim", {"max": HAND_MAX})
+		return false
+	lib.append({"name": card.name, "glyphs": Glyphs.clone(card.glyphs)})
+	hand.push_back(card)
+	game_log("LOG_ASSEMBLED", "sys", {"card": card.name})
+	state()
+	return true
+
+
+## A new card from the card designer -> top of the deck. Added to the library only if no
+## library card has that name yet.  (JS: addToDeck)
+func add_to_deck(card: Dictionary) -> bool:
+	if busy:
+		return false
+	var errors := CardCheck.errors(card.glyphs)
+	if errors:
+		game_log("LOG_ILLEGAL_NAMED", "hit", {"card": card.name, "error": errors[0]})
+		return false
+	deck.push_back(card)  # top of the deck = last element
+	if not lib.any(func(c): return c.name == card.name):
+		lib.append({"name": card.name, "glyphs": Glyphs.clone(card.glyphs)})
+	game_log("LOG_PUT_ON_DECK", "sys", {"card": card.name})
+	state()
+	return true
 
 
 ## "Reset to samples" button. reset_deck() is the silent version used at startup.  (JS: #deckReset)

@@ -77,7 +77,7 @@ func _build_chips() -> void:
 static func make_chip(g: Dictionary) -> Label:
 	var chip := Label.new()
 	chip.text = Glyphs.label(g)
-	chip.tooltip_text = Glyphs.DEFS[g.id].d if Glyphs.DEFS.has(g.id) else ""
+	chip.tooltip_text = Glyphs.description(g.id)
 	chip.theme_type_variation = CHIP_VARIATIONS.get(Glyphs.category(g.id), &"ChipValue")
 	# PASS: the chip gets the mouse (for its tooltip) but still lets clicks reach the card.
 	chip.mouse_filter = Control.MOUSE_FILTER_PASS

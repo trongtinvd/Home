@@ -137,3 +137,146 @@ CHECK_SUMMON_TYPE_NEVER_EMPTY,Its Zone type ({type}) is never an empty zone: thi
 CHECK_OBJTYPE_PLACE,Object type must sit right below a Target or Auto target node.
 CHECK_NOT_AN_INPUT,Not an input of any ability. Move it right below the ability (or node) that should use it.
 CHECK_COPY_NOTHING,"No target is picked before it on this card, so it copies nothing."
+CAT_EFFECT,Effects
+CAT_TARGET,Targets
+CAT_VALUE,Values
+GLYPH_UNKNOWN,(unknown node)
+GLYPH_SUMMON,Summon
+GLYPH_SUMMON_DESC,"Summon(Zone, Name, Power, HP). Creates a creature on the Zone target. Fails if there is no target or it is not an empty zone (a player, or a zone with a creature). Power and HP are rounded down; with 0 or less HP it enters and dies at once."
+GLYPH_MAGICDMG,Magic damage
+GLYPH_MAGICDMG_DESC,"Magic damage(Target, Damage). Deals Damage (rounded down) to the target. Fails if there is no target or it is an empty zone. 0 damage still counts as a success."
+GLYPH_THEN,Then
+GLYPH_THEN_DESC,"Then(A, B). Runs ability A; only if it succeeds runs ability B. Succeeds only if both succeed. Can be nested: Then, Then, A, B, C."
+GLYPH_MANUAL,Target
+GLYPH_MANUAL_DESC,"Gives a target you pick. Without an Object type below it, anything can be picked (any zone, object or player)."
+GLYPH_AUTO,Auto target
+GLYPH_AUTO_DESC,"Gives a random target from anything (any zone, object or player). An Object type below it limits what it can pick."
+GLYPH_TME,Me
+GLYPH_TME_DESC,Gives you (your player) as the target.
+GLYPH_TOPP,Opponent
+GLYPH_TOPP_DESC,Gives the opponent (their player) as the target.
+GLYPH_COPYT,Copy target
+GLYPH_COPYT_DESC,"Gives the most recent target already picked on this card, without picking again. Nothing picked yet: no target."
+GLYPH_OBJTYPE,Object type
+GLYPH_OBJTYPE_DESC,Optional input of Target / Auto target: what it is allowed to pick (side + kind).
+GLYPH_VALUE,Value
+GLYPH_VALUE_DESC,"A number: typed in, a stat of a target (target input below it), or a count (hand, graveyard, creatures)."
+GLYPH_STRING,String
+GLYPH_STRING_DESC,"Text: typed in, or the name of a target (target input below it). May be empty. Never gives a number."
+GLYPH_MATH2,Math
+GLYPH_MATH2_DESC,"Math(A, B): combines two values into one. Can be nested."
+GLYPH_GROUPSTAT,Group stat
+GLYPH_GROUPSTAT_DESC,"Reads a stat from every creature in a group and combines them into one value: greatest, lowest, total, average or count. An empty group gives 0."
+GLYPH_ROUND,Round
+GLYPH_ROUND_DESC,"Round(A): rounds a value to a whole number: up, down, or to the nearest."
+PARAM_SIDE,Side
+PARAM_KIND,Kind
+PARAM_SOURCE,Source
+PARAM_STAT,Stat
+PARAM_NUMBER,Number
+PARAM_TEXT,Text
+PARAM_GROUP,Group
+PARAM_COMBINE,Combine
+PARAM_ROUND,Round
+PARAM_OPERATION,Operation
+OPT_SIDE_ANY,Any side
+OPT_SIDE_ENEMY,Enemy
+OPT_SIDE_MINE,Mine
+OPT_KIND_CREATURE,Creature
+OPT_KIND_PLAYER,Player
+OPT_KIND_UNIT,Creature or player
+OPT_KIND_EMPTY,Empty zone
+OPT_KIND_ZONE,Any zone
+OPT_KIND_ANY,"Anything (zone, object or player)"
+OPT_VALUE_NUM,Number
+OPT_VALUE_STAT,Stat of a target
+OPT_VALUE_HAND,Cards in hand
+OPT_VALUE_GY,Cards in graveyard
+OPT_VALUE_MINE,My creatures
+OPT_VALUE_ENEMY,Enemy creatures
+OPT_STRING_TEXT,Typed text
+OPT_STRING_NAME,Name of a target
+OPT_GROUP_ENEMY,Enemy creatures
+OPT_GROUP_MINE,My creatures
+OPT_GROUP_ALL,All creatures
+OPT_AGG_MAX,Greatest
+OPT_AGG_MIN,Lowest
+OPT_AGG_SUM,Total
+OPT_AGG_AVG,Average
+OPT_AGG_COUNT,Count
+OPT_ROUND_UP,Up
+OPT_ROUND_DOWN,Down
+OPT_ROUND_NEAR,To nearest
+OPT_OP_ADD,A + B
+OPT_OP_SUB,A − B
+OPT_OP_MUL,A × B
+OPT_OP_DIV,A ÷ B
+OPT_OP_MOD,A mod B
+OPT_OP_POW,A ^ B (power)
+OPT_OP_LOG,"log of A, base B"
+OPT_OP_MIN,"min(A, B)"
+OPT_OP_MAX,"max(A, B)"
+STAT_NAME_HP,HP
+STAT_NAME_POWER,Power
+STAT_NAME_MAXHP,Max HP
+STAT_NAME_SHIELD,Shield
+ARG_ZONE,Zone
+ARG_NAME,Name
+ARG_POWER,Power
+ARG_HP,HP
+ARG_TARGET,Target
+ARG_DAMAGE,Damage
+ARG_FIRST,First
+ARG_THEN,Then
+ARG_ALLOWED,Allowed
+ARG_A,A
+ARG_B,B
+ARG_VALUE,Value
+ARG_OF,Of
+TYPE_SIDE_ANY,{kind}
+TYPE_SIDE_ENEMY,enemy {kind}
+TYPE_SIDE_MINE,my {kind}
+KIND_CREATURE,creature
+KIND_PLAYER,player
+KIND_UNIT,creature or player
+KIND_EMPTY,empty zone
+KIND_ZONE,zone
+KIND_ANY,anything
+VALUE_STAT_OF,{stat} of
+VALUE_SRC_HAND,hand size
+VALUE_SRC_GY,graveyard size
+VALUE_SRC_MINE,my creatures
+VALUE_SRC_ENEMY,enemy creatures
+REMOVED_SOURCE,(removed source)
+ROUND_UP,up
+ROUND_DOWN,down
+ROUND_NEAR,to nearest
+GROUP_ENEMY,enemy creatures
+GROUP_MINE,my creatures
+GROUP_ALL,all creatures
+AGG_MAX,greatest
+AGG_MIN,lowest
+AGG_SUM,total
+AGG_AVG,average
+GROUP_COUNT_OF,count of {group}
+GROUP_AGG_OF,{agg} {stat} of {group}
+STRING_QUOTED,"""{text}"""
+STRING_NAME_OF,name of
+STRING_DETAIL_NAME,name
+NODE_DETAIL,{node} ({detail})
+LBL_TYPE,Type: {v}
+LBL_VALUE,Value {v}
+LBL_STRING,String {v}
+LBL_MATH,Math {v}
+LBL_GROUPSTAT,Group stat: {v}
+LBL_ROUND,Round {v}
+LOG_ASSEMBLED,"Assembled ""{card}"" → hand."
+LOG_ILLEGAL_CARD,Illegal card: {error}
+LOG_ILLEGAL_NAMED,"Illegal card ""{card}"": {error}"
+CARD_DEFAULT_NAME,Card {n}
+DESIGN_ILLEGAL_ONE,✖ This card is illegal (1 problem). Fix the red notes above to add it to your hand or deck.
+DESIGN_ILLEGAL_MANY,✖ This card is illegal ({n} problems). Fix the red notes above to add it to your hand or deck.
+CHAIN_DRAG_TOOLTIP,{desc}\n(drag to reorder)
+CHAIN_REMOVE_TOOLTIP,Remove
+CHAIN_ERROR,✖ {text}
+CHAIN_WARNING,⚠ {text}

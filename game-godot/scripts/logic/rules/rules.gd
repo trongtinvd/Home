@@ -73,7 +73,7 @@ func run_glyphs(list: Array) -> void:
 		if Glyphs.category(inst.id) == "effect":
 			await execute(inst, true)
 		else:
-			game.game_log("LOG_NODE_UNUSED", "dim", {"node": Glyphs.DEFS[inst.id].n})
+			game.game_log("LOG_NODE_UNUSED", "dim", {"node": Glyphs.name_of(inst.id)})
 
 
 ## Turn the flat node list into function-call trees.  (JS: parseCard)
@@ -116,7 +116,7 @@ func summon(inst: Dictionary) -> int:
 	if tz == null:
 		game.game_log("LOG_SUMMON_NO_ZONE", "dim")
 		return 0
-	var t: Variant = await eval_target(tz, Glyphs.DEFS.summon.n)
+	var t: Variant = await eval_target(tz, Glyphs.name_of("summon"))
 	if aborting:
 		return 0
 	if t == null:
@@ -157,7 +157,7 @@ func magic_damage(inst: Dictionary) -> int:
 	if ta == null:
 		game.game_log("LOG_MD_NO_TARGET_INPUT", "dim")
 		return 0
-	var t: Variant = await eval_target(ta, Glyphs.DEFS.magicdmg.n)
+	var t: Variant = await eval_target(ta, Glyphs.name_of("magicdmg"))
 	if aborting:
 		return 0
 	if t == null:
@@ -324,7 +324,8 @@ func eval_expr(e: Variant, want: String, fallback: Variant) -> Variant:
 			if p.get("mode") == "text":
 				v = str(p.get("text", ""))
 			elif p.get("mode") == "name":
-				v = targets.name_of(await eval_target(_arg(e, 0), "%s (%s)" % [Glyphs.DEFS.string.n, "name"]))
+				var for_name := tr("NODE_DETAIL").format({"node": Glyphs.name_of("string"), "detail": tr("STRING_DETAIL_NAME")})
+				v = targets.name_of(await eval_target(_arg(e, 0), for_name))
 			else:
 				v = ""
 			game.game_log("LOG_STRING", "dim", {"label": Glyphs.string_label(p), "v": v})
@@ -336,7 +337,7 @@ func eval_expr(e: Variant, want: String, fallback: Variant) -> Variant:
 				"down": v = floorf(a)
 				"near": v = floorf(a + 0.5)  # .5 always rounds up, like JS Math.round
 				_: v = ceilf(a)
-			game.game_log("LOG_ROUND", "dim", {"mode": Glyphs.ROUND_TEXT.get(e.p.get("mode"), "?"),
+			game.game_log("LOG_ROUND", "dim", {"mode": Glyphs.round_text(e.p.get("mode")),
 					"a": _num3(a), "v": Glyphs.num_text(v)})
 		"math2":
 			var a: float = await eval_expr(_arg(e, 0), "num", 0)
@@ -375,7 +376,7 @@ func eval_value(e: Dictionary) -> float:
 		"stat":
 			var stat: String = p.get("stat", "hp")
 			var t: Variant = await eval_target(_arg(e, 0),
-					"%s (%s)" % [Glyphs.DEFS.value.n, Glyphs.STAT_TEXT.get(stat, stat)])
+					tr("NODE_DETAIL").format({"node": Glyphs.name_of("value"), "detail": Glyphs.stat_name(stat)}))
 			out = targets.read_stat(t, stat)
 		"hand": out = game.hand.size()
 		"gy": out = game.gy.size()

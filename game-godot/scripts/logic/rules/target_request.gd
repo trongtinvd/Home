@@ -17,6 +17,9 @@ var prompt: String
 var keys: Array[String] = []
 ## key -> how to show it in a menu ("Goblin", "Sword").
 var labels: Dictionary = {}
+## "target" = pick a zone / object / player on the board; "branch" = a Choose node asks
+## which input to run (keys "branch:0", "branch:1"; the UI shows a menu).
+var kind := "target"
 
 
 func _init(prompt_text: String, target_keys: Array[String], target_labels: Dictionary) -> void:

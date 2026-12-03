@@ -327,6 +327,57 @@ func _run() -> void:
 		if b3d.action_enabled(4): break
 	ok(main.get_node("%TestSummary").text != "" and b3d.action_enabled(4), "3D Run tests button: %s" % main.get_node("%TestSummary").text)
 
+	var tabs: TabContainer = main.get_node("%OtherTabs")
+	ok(tabs.get_current_tab_control().name == "TestsTab", "Run tests shows the Tests tab")
+
+	# Premade tab (2026-12-03): one row per premade card; To hand adds a premade copy
+	var premade_rows: Array = main.get_node("%PremadeList").get_children()
+	ok(premade_rows.size() == game.samples().size(), "Premade tab lists every premade card")
+	ok(tabs.get_tab_title(1) == "OTHER_TAB_PREMADE", "Premade tab title (a key, translated when drawn)")
+	ok(not premade_rows[0].get_node("%DeleteButton").visible and not premade_rows[0].get_node("%ExportButton").visible,
+			"premade rows have no Delete / Export")
+	main._show_other(true)
+	tabs.current_tab = 1
+	await _wait(0.1)
+	var premade_hand_n: int = game.hand.size()
+	await _click(premade_rows[0].get_node("%ToHandButton"))
+	await _settle()
+	ok(game.hand.size() == premade_hand_n + 1 and game.hand.back().get("pool") == "premade", "Premade To hand adds a premade copy")
+	main._show_other(false)
+
+	# Choose: a menu in the middle of the board, picked with a real click
+	for c in game.queue.duplicate():
+		main._do("queue_to_hand", c)
+	await _settle()
+	var gm = root.get_node("Glyphs")
+	var md := func(n: float): return [gm.make("magicdmg"), gm.make("topp"), gm.make("value", {"mode": "num", "num": n})]
+	var choose_card = game.mk("Test choose", [gm.make("choose")] + md.call(1) + md.call(5))
+	main._do("add_to_hand", choose_card)
+	await _settle()
+	main._do("to_queue", choose_card)
+	await _settle()
+	var opp_hp: float = game.players.opp.hp
+	await _click_at(_action_at(0))  # Play
+	await _settle()
+	ok(main._request != null and main._request.kind == "branch", "Choose asks which input to run")
+	ok(main._menu.visible, "the Choose menu is open")
+	var buttons: Array = main._menu._list.get_children().filter(func(b): return b is Button)
+	ok(buttons.size() == 2, "two options")
+	await _click_at(_piece_at(b3d.tile(1, 1)))  # a click on the board closes the menu, then reopens it
+	ok(main._menu.visible, "the Choose menu comes back")
+	buttons = main._menu._list.get_children().filter(func(b): return b is Button)
+	await _click(buttons[1])
+	await _settle()
+	ok(main._request == null and game.players.opp.hp == opp_hp - 5, "picking option 2 runs it (5 damage)")
+
+	# Designer palette: the Logic section with the new nodes
+	var palette_ids: Array = []
+	for e in main.get_node("%Palette").find_children("*", "", true, false):
+		if "glyph_id" in e and e.glyph_id != "":
+			palette_ids.append(e.glyph_id)
+	ok(["if", "and", "all", "any", "choose", "capsule", "math1"].all(func(id): return id in palette_ids), "new nodes in the palette")
+	ok(not "round" in palette_ids, "Round is gone (Math1)")
+
 	# theme fallback: bad path -> placeholder; real scene -> model
 	var BT = load("res://scripts/board3d/board_theme.gd")
 	var BP = load("res://scripts/board3d/board_pieces.gd")

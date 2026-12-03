@@ -3,28 +3,30 @@ extends TestSuite
 ## scratch file and deletes it before each test, so your own saved cards are safe.
 
 
+## Saved cards can't use premade names (2026-12-03), so the tests use their own names.
 func fire_bolt() -> Dictionary:
-	return {"name": "Fire Bolt", "glyphs": sample("Fire Bolt")}
+	return {"name": "My Bolt", "glyphs": sample("Fire Bolt")}
 
 
 func register() -> void:
 	test("Saved cards: save, load, replace by name, delete", func():
 		eq(SavedCards.load_all().size(), 0, "starts empty")
-		ok(SavedCards.save("Fire Bolt", sample("Fire Bolt")), "saved")
-		ok(SavedCards.save("Backstab", sample("Backstab")), "saved")
-		ok(SavedCards.save("Fire Bolt", md(9)), "saved again")
+		ok(SavedCards.save("My Bolt", sample("Fire Bolt")), "saved")
+		ok(SavedCards.save("My Stab", sample("Backstab")), "saved")
+		ok(SavedCards.save("My Bolt", md(9)), "saved again")
 		var cards := SavedCards.load_all()
-		eq(cards.map(func(c): return c.name), ["Backstab", "Fire Bolt"], "replaced, and moved to the end")
+		eq(cards.map(func(c): return c.name), ["My Stab", "My Bolt"], "replaced, and moved to the end")
 		eq(cards[1].glyphs.size(), 3, "the new Fire Bolt")
 		eq(float(cards[1].glyphs[2].p.num), 9.0, "its damage survived the file")
 		eq(errors_text(cards[1].glyphs), "", "still legal after loading")
 		SavedCards.remove_at(0)
-		eq(SavedCards.load_all().map(func(c): return c.name), ["Fire Bolt"], "Backstab deleted"))
+		eq(SavedCards.load_all().map(func(c): return c.name), ["My Bolt"], "My Stab deleted"))
 
 	test("Saved cards with unknown nodes are kept and illegal", func():
 		var f := FileAccess.open(SavedCards.path, FileAccess.WRITE)
 		f.store_string(JSON.stringify([{"name": "Old", "glyphs": [{"id": "fireball", "p": {}}]}]))
 		f.close()
+		SavedCards.forget_cache()  # written behind SavedCards' back: drop its cached list
 		var cards := SavedCards.load_all()
 		if not eq(cards.size(), 1, "kept"):
 			return
@@ -32,7 +34,7 @@ func register() -> void:
 		ok(not SavedCards.valid_card(cards[0]), "can't be exported / imported"))
 
 	test("Import adds cards, replaces same names, fills in missing params", func():
-		SavedCards.save("Fire Bolt", md(1))
+		SavedCards.save("My Bolt", md(1))
 		var text := JSON.stringify({"format": "glyphcast-cards", "version": 1, "cards": [
 			fire_bolt(),
 			{"name": "  Bare  ", "glyphs": [{"id": "magicdmg"}, {"id": "topp"}, {"id": "value"}]},
@@ -43,8 +45,8 @@ func register() -> void:
 		eq(r.added, 2, "two valid cards")
 		eq(r.skipped, 2, "no name / no nodes skipped")
 		var cards := SavedCards.load_all()
-		eq(cards.map(func(c): return c.name), ["Fire Bolt", "Bare"], "replaced Fire Bolt, trimmed name")
-		eq(float(cards[0].glyphs[2].p.num), 4.0, "the imported Fire Bolt")
+		eq(cards.map(func(c): return c.name), ["My Bolt", "Bare"], "replaced My Bolt, trimmed name")
+		eq(float(cards[0].glyphs[2].p.num), 4.0, "the imported My Bolt")
 		eq(float(cards[1].glyphs[2].p.num), 3.0, "Value got its default number")
 		eq(cards[1].glyphs[2].p.mode, "num", "and its default source"))
 

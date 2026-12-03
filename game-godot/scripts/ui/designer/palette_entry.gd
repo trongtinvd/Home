@@ -6,7 +6,7 @@ extends PanelContainer
 
 signal pressed(id: String)
 
-const PANEL_VARIATIONS := {"effect": &"PaletteEntryEffect", "target": &"PaletteEntryTarget", "value": &"PaletteEntryValue"}
+const PANEL_VARIATIONS := {"effect": &"PaletteEntryEffect", "logic": &"PaletteEntryEffect", "target": &"PaletteEntryTarget", "value": &"PaletteEntryValue"}
 
 var glyph_id := ""
 ## True between a left-button press on this entry and its release, unless a drag started.

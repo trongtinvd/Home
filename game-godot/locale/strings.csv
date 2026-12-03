@@ -79,7 +79,6 @@ DECK_ENTRY_TOOLTIP,{chain}\n(double-click to draw this card)
 LOG_PLAY_HEADER,— Play {n} —
 LOG_RESOLVING,Resolving {card}.
 LOG_FIZZLE_ILLEGAL,{card} fizzles: illegal card. {error}
-LOG_NODE_UNUSED,{node} node is not an input of any ability: it does nothing.
 LOG_OPP_DEFEATED,Opponent defeated!
 LOG_YOU_DEFEATED,You were defeated.
 LOG_YOU_TAKE,You take {n} damage.
@@ -108,7 +107,6 @@ LOG_NOT_VALID_TARGET,That is not a valid {type}.
 LOG_GROUP_STAT,Group stat ({label}) = {v}.
 LOG_GROUP_STAT_EMPTY,Group stat ({label}) = {v} (no creatures).
 LOG_STRING,"String ({label}) = ""{v}""."
-LOG_ROUND,Round {mode}: {a} → {v}.
 LOG_MATH,Math: {a} {op} {b} = {v}.
 LOG_VALUE,Value ({label}) = {v}.
 STACK_RESOLVING,Resolving…
@@ -124,14 +122,13 @@ PLAY_QUEUED,Play queued
 CHECK_EMPTY_CARD,The card has no nodes.
 CHECK_UNKNOWN_NODE,The card uses a node that no longer exists.
 CHECK_ERROR_LINE,{node} (#{n}): {text}
-CHECK_NO_ABILITY,"The card has no ability (Summon, Magic damage, Then...)."
 CHECK_REMOVED_SOURCE,Uses a source that no longer exists. Pick a new Source.
 CHECK_NO_TARGET,"No ""{label}"" target: put Target, Auto target, Me, Opponent or Copy target right below. Without one it always fails."
-CHECK_MISSING_ABILITY,"Missing input ""{label}"": add an ability (Summon, Magic damage or Then) right below."
+CHECK_MISSING_ABILITY,"Missing input ""{label}"": add an ability (Summon, Magic damage, Then...) right below."
 CHECK_MISSING_INPUT,"Missing input ""{label}"": add a {want} node right below."
 CHECK_WANT_STR,String or Value
-CHECK_WANT_NUM,"Value, Math, Group stat or Round"
-CHECK_STRING_NOT_NUMBER,"A String is text and never gives a number. Use a Value, Math, Group stat or Round node here."
+CHECK_WANT_NUM,"Value, Math, Math1, Group stat or Capsule"
+CHECK_STRING_NOT_NUMBER,"A String is text and never gives a number. Use a Value, Math, Math1, Group stat or Capsule node here."
 CHECK_SUMMON_PLAYER_ZONE,"Its Zone is a player, never an empty zone: this Summon will always fail."
 CHECK_SUMMON_TYPE_NEVER_EMPTY,Its Zone type ({type}) is never an empty zone: this Summon will always fail.
 CHECK_OBJTYPE_PLACE,Object type must sit right below a Target or Auto target node.
@@ -144,9 +141,9 @@ GLYPH_UNKNOWN,(unknown node)
 GLYPH_SUMMON,Summon
 GLYPH_SUMMON_DESC,"Summon(Zone, Name, Power, HP). Creates a creature on the Zone target. Fails if there is no target or it is not an empty zone (a player, or a zone with a creature). Power and HP are rounded down; with 0 or less HP it enters and dies at once."
 GLYPH_MAGICDMG,Magic damage
-GLYPH_MAGICDMG_DESC,"Magic damage(Target, Damage). Deals Damage (rounded down) to the target. Fails if there is no target or it is an empty zone. 0 damage still counts as a success."
+GLYPH_MAGICDMG_DESC,"Magic damage(Target, Damage). Deals Damage (rounded down) to the target. Gives 1 (success) or 0 (fail: no target, or an empty zone). 0 damage still counts as a success."
 GLYPH_THEN,Then
-GLYPH_THEN_DESC,"Then(A, B). Runs ability A; only if it succeeds runs ability B. Succeeds only if both succeed. Can be nested: Then, Then, A, B, C."
+GLYPH_THEN_DESC,"Then(A, B). Runs A; only if it gives non-zero (an ability: succeeds) runs B. Gives 1 only if both did. A and B can be abilities or values. Can be nested: Then, Then, A, B, C."
 GLYPH_MANUAL,Target
 GLYPH_MANUAL_DESC,"Gives a target you pick. Without an Object type below it, anything can be picked (any zone, object or player)."
 GLYPH_AUTO,Auto target
@@ -164,11 +161,9 @@ GLYPH_VALUE_DESC,"A number: typed in, a stat of a target (target input below it)
 GLYPH_STRING,String
 GLYPH_STRING_DESC,"Text: typed in, or the name of a target (target input below it). May be empty. Never gives a number."
 GLYPH_MATH2,Math
-GLYPH_MATH2_DESC,"Math(A, B): combines two values into one. Can be nested."
+GLYPH_MATH2_DESC,"Math(A, B): combines two values into one. Comparisons give 1 (true) or 0 (false): A > B, A < B, A = B (within a tiny margin, see settings.ini), Step (1 if B ≥ A, A = the edge). Can be nested."
 GLYPH_GROUPSTAT,Group stat
 GLYPH_GROUPSTAT_DESC,"Reads a stat from every creature in a group and combines them into one value: greatest, lowest, total, average or count. An empty group gives 0."
-GLYPH_ROUND,Round
-GLYPH_ROUND_DESC,"Round(A): rounds a value to a whole number: up, down, or to the nearest."
 PARAM_SIDE,Side
 PARAM_KIND,Kind
 PARAM_SOURCE,Source
@@ -177,7 +172,6 @@ PARAM_NUMBER,Number
 PARAM_TEXT,Text
 PARAM_GROUP,Group
 PARAM_COMBINE,Combine
-PARAM_ROUND,Round
 PARAM_OPERATION,Operation
 OPT_SIDE_ANY,Any side
 OPT_SIDE_ENEMY,Enemy
@@ -269,7 +263,6 @@ LBL_VALUE,Value {v}
 LBL_STRING,String {v}
 LBL_MATH,Math {v}
 LBL_GROUPSTAT,Group stat: {v}
-LBL_ROUND,Round {v}
 LOG_ASSEMBLED,"Assembled ""{card}"" → hand."
 LOG_ILLEGAL_CARD,Illegal card: {error}
 LOG_ILLEGAL_NAMED,"Illegal card ""{card}"": {error}"
@@ -358,8 +351,79 @@ PILE_OPP_EXTRA,Opp extra
 PILE_TOOLTIP,Click to open or close this pile
 PILE_NOT_USED,Nothing uses this pile yet. Cards will be able to send things here later.
 DRAWER_CLOSE_TOOLTIP,Close
-DECK_DRAWER_HINT,"Double-click a card to take it into your hand. Drop a hand card on the deck pile to put it on top."
+DECK_DRAWER_HINT,Double-click a card to take it into your hand. Drop a hand card on the deck pile to put it on top.
 VIEW_TITLE,Camera
 BTN_VIEW_SIDE,Side view
 BTN_VIEW_TOP,Top-down view
 VIEW_TOGGLE_TOOLTIP,"Switch between the top-down view and the side view (V). In the side view, hold the middle mouse button and drag up or down to tilt the camera."
+CAT_LOGIC,Logic
+GLYPH_IF,If
+GLYPH_IF_DESC,"If(Condition, A, B). Runs the Condition once; if it gives non-zero runs A, otherwise B, and gives what that one gave. Any input can be an ability or a value. To ""do nothing but succeed"" in a branch, put Value 1 there."
+GLYPH_AND,And
+GLYPH_AND_DESC,"And(A, B). Runs A, then B, whatever A gave. Gives 1 if both gave non-zero, else 0. (Then stops after a failed A; And doesn't.)"
+GLYPH_ALL,All
+GLYPH_ALL_DESC,"All(...): 2 to 8 inputs (Count). Runs every input in order. Gives 1 if all of them gave non-zero, else 0."
+GLYPH_ANY,Any
+GLYPH_ANY_DESC,"Any(...): 2 to 8 inputs (Count). Runs every input in order. Gives 1 if at least one gave non-zero, else 0."
+GLYPH_CHOOSE,Choose
+GLYPH_CHOOSE_DESC,"Choose(A, B). You pick which one runs when the card resolves; gives what it gave. Skipping gives 0."
+GLYPH_CAPSULE,Capsule
+GLYPH_CAPSULE_DESC,"Capsule(Name). Runs the card with that name (premade or saved) like a function and gives what its top node gave. Editing that card changes every card that capsules it. A card may not capsule itself, directly or through others. Fits value inputs too."
+GLYPH_MATH1,Math1
+GLYPH_MATH1_DESC,"Math1(A): Not (0 → 1, anything else → 0), 1 − A, or round A up, down or to the nearest whole number."
+ARG_CONDITION,Condition
+ARG_IF_TRUE,If true
+ARG_IF_FALSE,If false
+ARG_CARD,Card name
+ARG_ITEM,Input
+PARAM_COUNT,Inputs
+OPT_OP1_NOT,Not A
+OPT_OP1_ONEMINUS,1 − A
+OPT_OP_GT,A > B
+OPT_OP_LT,A < B
+OPT_OP_EQ,A = B
+OPT_OP_STEP,"step(A, B): 1 if B ≥ A"
+MATH1_ROUND,round {mode}
+LBL_COUNTED,{node} ×{n}
+LOG_MATH1,Math1: {op} {a} = {v}.
+LOG_IF,"If: the condition gave {v}, so the {branch} branch runs."
+IF_BRANCH_TRUE,"""if true"""
+IF_BRANCH_FALSE,"""if false"""
+LOG_LOGIC_MISSING,{node}: an input is missing (counts as 0).
+LOG_ALL_RESULT,{node}: {good} of {n} gave non-zero → {result}.
+RESULT_TRUE,1
+RESULT_FALSE,0
+CHOOSE_PROMPT,{card}: choose what to run.
+CHOOSE_OPTION,{n}. {what}
+CHOOSE_NOTHING,(nothing)
+LOG_CHOOSE,Choose: {what}.
+LOG_CHOOSE_SKIPPED,"Choose: skipped, nothing runs."
+LOG_NOT_VALID_CHOICE,That is not one of the choices.
+LOG_CAPSULE_NO_NAME,Capsule: no card name.
+LOG_CAPSULE_NOT_FOUND,"Capsule: there is no card named ""{card}""."
+LOG_CAPSULE_PREMADE_ONLY,"Capsule: ""{card}"" is not a premade card, and a premade card may only capsule premade cards."
+LOG_CAPSULE_LOOP,"Capsule: ""{card}"" is already running (a loop), so it gives 0."
+LOG_CAPSULE_TOO_DEEP,"Capsule: ""{card}"" would go deeper than {max} capsules, so it gives 0."
+LOG_CAPSULE_TOO_MANY,"Capsule: this Play already made {max} capsule calls, so ""{card}"" gives 0."
+LOG_CAPSULE_ILLEGAL,"Capsule: ""{card}"" is illegal ({error}), so it gives 0."
+LOG_CAPSULE_RUN,"{card} (capsule, level {depth})…"
+LOG_CAPSULE_RESULT,{card} (capsule) gave {v}.
+CHECK_EXTRA_NODE,"A card has one top node; this one is left over. Bundle several abilities with And, Then, All or Any."
+CHECK_STRING_ON_TOP,"A String on top gives no number. Put an ability, a logic node or a value on top."
+CHECK_VALUE_ON_TOP,A value on top does nothing on its own; the card is meant to be used through a Capsule.
+CHECK_WANT_ANY,"Summon, Magic damage, logic or value"
+CHECK_NAME_PREMADE,"""{card}"" is the name of a premade card. Rename this card."
+CHECK_CAPSULE_FROM_BOARD,The card name comes from the board: it can only be looked up when the card resolves (not found = 0).
+CHECK_CAPSULE_PREMADE_ONLY,"""{card}"" is not a premade card: premade cards may only capsule premade cards."
+CHECK_CAPSULE_NOT_FOUND,"There is no premade or saved card named ""{card}""."
+CHECK_CAPSULE_LOOP,"""{card}"" would end up capsuling itself (a loop)."
+CHECK_CAPSULE_GIVES_SUCCESS,"""{card}"" is an ability: as a number it only gives 1 (success) or 0 (fail)."
+SAVE_ERR_PREMADE_NAME,a premade card already has that name
+SAVE_ERR_LOOP,it would capsule itself (a loop)
+LOG_SAVE_REFUSED,"Not saved: ""{card}"": {reason}."
+LOG_IMPORT_REFUSED,"Not imported: ""{card}"": {reason}."
+OTHER_TAB_PREMADE,Premade
+PREMADE_TITLE,Premade cards
+PREMADE_EDIT_TOOLTIP,Load a copy into the card builder (under a new name).
+CARD_COPY_NAME,{card} copy
+CARD_COPY_NAME_N,{card} copy {n}

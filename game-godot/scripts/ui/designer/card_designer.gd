@@ -18,7 +18,7 @@ signal add_requested(where: String, card_name: String, glyphs: Array)
 
 const ChainNodeScene := preload("res://scenes/designer/chain_node_view.tscn")
 const PaletteEntryScene := preload("res://scenes/designer/palette_entry.tscn")
-const CATEGORY_VARIATIONS := {"effect": &"PaletteCategoryEffect", "target": &"PaletteCategoryTarget", "value": &"PaletteCategoryValue"}
+const CATEGORY_VARIATIONS := {"effect": &"PaletteCategoryEffect", "logic": &"PaletteCategoryEffect", "target": &"PaletteCategoryTarget", "value": &"PaletteCategoryValue"}
 
 ## The card being designed: [{id, p}, ...], top to bottom.  (JS: design)
 var design: Array = []
@@ -46,6 +46,10 @@ func setup(name_edit: LineEdit, chain: Container, error_label: Label, add_hand: 
 	_add_hand.pressed.connect(_on_add_pressed.bind("hand"))
 	_add_deck.pressed.connect(_on_add_pressed.bind("deck"))
 	clear_button.pressed.connect(clear)
+	# The name matters for capsules (a card may not capsule itself): check again while typing.
+	_name_edit.text_changed.connect(func(_text: String):
+		if design.any(func(g): return g.id == "capsule"):
+			render())
 	# A drop on the chain itself (between or below the rows) adds at the end.
 	_chain.set_drag_forwarding(Callable(), _can_drop_on_chain, _drop_on_chain)
 	_build_palette(palette)
@@ -103,7 +107,7 @@ func render() -> void:
 		_chain.remove_child(row)
 		row.queue_free()
 	_rows.clear()
-	var analysis := CardCheck.analyze(design)
+	var analysis := CardCheck.analyze(design, _name_edit.text.strip_edges())
 	for i in design.size():
 		var row: ChainNodeView = ChainNodeScene.instantiate()
 		_chain.add_child(row)
@@ -115,7 +119,7 @@ func render() -> void:
 		row.drop_requested.connect(_on_row_drop, CONNECT_DEFERRED)
 		_rows.append(row)
 	_empty_label.visible = design.is_empty()
-	var errors: Array = [] if design.is_empty() else CardCheck.errors(design)
+	var errors: Array = [] if design.is_empty() else CardCheck.errors(design, _name_edit.text.strip_edges())
 	_error_label.visible = not errors.is_empty()
 	_error_label.text = tr("DESIGN_ILLEGAL_ONE" if errors.size() == 1 else "DESIGN_ILLEGAL_MANY").format({"n": errors.size()})
 	_add_hand.disabled = design.is_empty() or not errors.is_empty()
@@ -146,7 +150,7 @@ func _build_palette(palette: Container) -> void:
 
 
 func _on_add_pressed(where: String) -> void:
-	if design.is_empty() or not CardCheck.errors(design).is_empty():
+	if design.is_empty() or not CardCheck.errors(design, _name_edit.text.strip_edges()).is_empty():
 		return  # the buttons are disabled then anyway
 	add_requested.emit(where, _name_edit.text.strip_edges(), Glyphs.clone(design))
 

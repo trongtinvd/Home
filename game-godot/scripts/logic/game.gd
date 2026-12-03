@@ -31,7 +31,6 @@ var players := {"me": Player.new("me", START_HP), "opp": Player.new("opp", START
 var hand: Array = []                  ## cards in hand: {card_id, name, glyphs}
 var queue: Array = []                 ## spell zone; resolves last in, first out (pop_back)
 var gy: Array = []                    ## graveyard
-var lib: Array = []                   ## card library: {name, glyphs} (no card_id)
 var deck: Array = []                  ## draw pile; the top card is the LAST element
 var busy := false                     ## true while a Play is resolving (waiting for a target pick)
 var over := false                     ## true when a player hit 0 HP
@@ -63,8 +62,22 @@ func next_card_id() -> int:
 
 
 ## Card factory: a fresh card with its own card_id and a copy of the glyphs.  (JS: mk)
-func mk(card_name: String, glyphs: Array) -> Dictionary:
-	return {"card_id": next_card_id(), "name": card_name, "glyphs": Glyphs.clone(glyphs)}
+## pool = "premade" for a copy of a premade card: while it runs, its capsules may only call
+## premade cards (see CardPools).
+func mk(card_name: String, glyphs: Array, pool := "") -> Dictionary:
+	var c := {"card_id": next_card_id(), "name": card_name, "glyphs": Glyphs.clone(glyphs)}
+	if pool != "":
+		c.pool = pool
+	return c
+
+
+## Names of every card in hand, spell zone, deck and graveyard (for default names).
+func card_names() -> Dictionary:
+	var out := {}
+	for list in [hand, queue, deck, gy]:
+		for c in list:
+			out[c.name] = true
+	return out
 
 
 func _ready() -> void:
@@ -190,7 +203,9 @@ func _i(id: String, p: Dictionary = {}) -> Dictionary:
 	return Glyphs.make(id, p)
 
 
-## [[name, glyphs], ...]. A function instead of a const because make() runs code.  (JS: SAMPLES)
+## The premade card pool: [[name, glyphs], ...] (CardPools.premade() reads it). A function
+## instead of a const because make() runs code.  (JS: SAMPLES)
+## Every card has one top node (2026-12-03): Twin Sprites bundles its two Summons with And.
 func samples() -> Array:
 	return [
 		["Fire Bolt", [_i("magicdmg"), _i("manual"), _v(4)]],
@@ -204,18 +219,26 @@ func samples() -> Array:
 		["Doppelganger", [_i("summon"), _i("manual"), _t("mine", "empty"), _i("string", {"mode": "name"}), _i("manual"), _t("any", "unit"),
 			_i("value", {"mode": "stat", "stat": "power"}), _i("copyt"), _i("value", {"mode": "stat", "stat": "hp"}), _i("copyt")]],
 		["Backstab", [_i("magicdmg"), _i("topp"), _i("groupstat", {"group": "enemy", "agg": "max", "stat": "power"})]],
-		["Twin Sprites", [_i("summon")] + _zone() + [_i("string", {"mode": "text", "text": "Sprite"}), _v(1), _v(1), _i("summon")] + _zone()
+		["Twin Sprites", [_i("and"), _i("summon")] + _zone() + [_i("string", {"mode": "text", "text": "Sprite"}), _v(1), _v(1), _i("summon")] + _zone()
 			+ [_i("string", {"mode": "text", "text": "Sprite"}), _v(1), _v(1)]],
+		# Logic nodes and capsules (2026-12-03)
+		["Double Fire Bolt", [_i("and"), _i("capsule"), _s("Fire Bolt"), _i("capsule"), _s("Fire Bolt")]],
+		["Finisher", [_i("if"), _i("math2", {"op": "lt"}), _i("value", {"mode": "stat", "stat": "hp"}), _i("topp"), _v(20),
+			_i("magicdmg"), _i("topp"), _v(10), _i("magicdmg"), _i("topp"), _v(2)]],
+		["Fork", [_i("choose"), _i("magicdmg"), _i("topp"), _v(5),
+			_i("summon"), _i("manual"), _t("mine", "empty"), _s("Wolf"), _v(2), _v(3)]],
 	]
 
 
-## New shuffled deck of the samples; adds any missing sample to the library.  (JS: resetDeck)
+func _s(text: String) -> Dictionary:
+	return Glyphs.make("string", {"mode": "text", "text": text})
+
+
+## New shuffled deck: one copy of every premade card.  (JS: resetDeck)
 func reset_deck() -> void:
 	deck = []
-	for s in samples():
-		deck.append(mk(s[0], s[1]))
-		if not lib.any(func(c): return c.name == s[0]):
-			lib.append({"name": s[0], "glyphs": Glyphs.clone(s[1])})
+	for c in CardPools.premade():
+		deck.append(mk(c.name, c.glyphs, "premade"))
 	deck.shuffle()  # built-in Fisher-Yates, same as the JS shuffle()
 	state()
 
@@ -322,37 +345,33 @@ func shuffle_deck() -> void:
 	state()
 
 
-## A new card from the card designer -> hand. It also goes into the library.  (JS: #addHand)
+## A new card from the card designer (or a Saved / Premade row) -> hand.  (JS: #addHand)
 ## `card` comes from mk(), so it already has its card_id (the UI shows it as pending).
 func add_to_hand(card: Dictionary) -> bool:
 	if busy:
 		return false
-	var errors := CardCheck.errors(card.glyphs)
+	var errors := CardCheck.errors(card.glyphs, card.name, card.get("pool", ""))
 	if errors:
 		game_log("LOG_ILLEGAL_CARD", "hit", {"error": errors[0]})
 		return false
 	if hand.size() >= HAND_MAX:
 		game_log("LOG_HAND_FULL", "dim", {"max": HAND_MAX})
 		return false
-	lib.append({"name": card.name, "glyphs": Glyphs.clone(card.glyphs)})
 	hand.push_back(card)
 	game_log("LOG_ASSEMBLED", "sys", {"card": card.name})
 	state()
 	return true
 
 
-## A new card from the card designer -> top of the deck. Added to the library only if no
-## library card has that name yet.  (JS: addToDeck)
+## A new card from the card designer (or a Saved / Premade row) -> top of the deck.  (JS: addToDeck)
 func add_to_deck(card: Dictionary) -> bool:
 	if busy:
 		return false
-	var errors := CardCheck.errors(card.glyphs)
+	var errors := CardCheck.errors(card.glyphs, card.name, card.get("pool", ""))
 	if errors:
 		game_log("LOG_ILLEGAL_NAMED", "hit", {"card": card.name, "error": errors[0]})
 		return false
 	deck.push_back(card)  # top of the deck = last element
-	if not lib.any(func(c): return c.name == card.name):
-		lib.append({"name": card.name, "glyphs": Glyphs.clone(card.glyphs)})
 	game_log("LOG_PUT_ON_DECK", "sys", {"card": card.name})
 	state()
 	return true

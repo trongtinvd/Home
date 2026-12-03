@@ -17,6 +17,7 @@ signal edit_pressed(card: Dictionary)
 ## Glyph category -> chip look (a theme type variation in themes/main_theme.tres).
 const CHIP_VARIATIONS := {
 	"effect": &"ChipEffect",
+	"logic": &"ChipEffect",  # logic nodes look like abilities
 	"target": &"ChipTarget",
 	"value": &"ChipValue",
 }

@@ -10,9 +10,8 @@ func register() -> void:
 		["Summon missing HP", card([g("summon"), auto("mine", "empty"), g("string"), v(1)])],
 		["Summon with no inputs", [g("summon")]],
 		["Math with one input", card([g("magicdmg"), opp(), g("math2"), v(1)])],
-		["Value on its own", [v(3)]],
 		["String on its own", [g("string")]],
-		["Math on its own", [g("math2"), v(1), v(2)]],
+		["Two abilities on one card (one top node since 2026-12-03)", card([md(1, [g("auto")]), sum("X", 1, 1, pick())])],
 		["Object type on its own", ty("enemy", "creature")],
 		["Target on its own", [g("manual")]],
 		["Copy target on its own", card([md(1), g("copyt")])],
@@ -47,16 +46,22 @@ func register() -> void:
 	var legal_cards := [
 		["Magic damage + Opponent + value", md(3)],
 		["Magic damage + Target + type + value", md(2, pick("enemy", "creature"))],
-		["Magic damage with Me / Copy target", card([md(1, [g("tme")]), md(1, [g("copyt")])])],
+		["Magic damage with Me / Copy target", card([g("and"), md(1, [g("tme")]), md(1, [g("copyt")])])],
 		["Summon with String / Value / Math inputs", [g("summon"), g("auto"), g("string"), g("math2"), v(1), v(2), v(3)]],
 		["Value used as a name", card([g("summon"), auto("mine", "empty"), v(5), v(1), v(1)])],
-		["Two abilities on one card", card([md(1, [g("auto")]), sum("X", 1, 1, pick())])],
+		["Two abilities bundled with And", card([g("and"), md(1, [g("auto")]), sum("X", 1, 1, pick())])],
+		["Value on its own (warned)", [v(3)]],
+		["Math on its own (warned)", [g("math2"), v(1), v(2)]],
 		["Value: stat of a target", card([g("magicdmg"), opp(), g("value", {"mode": "stat", "stat": "hp"}), g("tme")])],
 		["Value: stat of with no target", card([g("magicdmg"), opp(), g("value", {"mode": "stat", "stat": "hp"})])],
 	]
 	for entry in legal_cards:
 		var gl: Array = entry[1]
 		test("Legal: " + entry[0], func(): eq(errors_text(gl), "", "should be legal"))
+
+	test("A value on top is legal but warned about", func():
+		ok(any_contains(CardCheck.analyze([v(3)])[0].warn, text("CHECK_VALUE_ON_TOP")), "warning")
+		eq(CardCheck.analyze(md(1))[0].warn.size(), 0, "an ability on top: no warning"))
 
 	test("Old value sources are reported as illegal", func():
 		var errs := CardCheck.errors(card([g("magicdmg"), opp(), g("value", {"mode": "target", "stat": "hp"})]))

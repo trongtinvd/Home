@@ -5,34 +5,56 @@ extends RefCounted
 ## analyze() per node (indent, role, warnings, errors).
 ##
 ## Only static functions: CardCheck.errors(glyphs), no instance needed.
-## A card is a list of abilities; each node's inputs are the nodes right below it, in order
-## (like function arguments).
+## Each node's inputs are the nodes right below it, in order (like function arguments).
+##
+## Since 2026-12-03 a card has exactly ONE top node: an ability, a logic node (Then, If,
+## And, All, Any, Choose, Capsule) or a value. Several abilities are bundled with And /
+## Then / All... Nodes left over after the top node's tree are an error. A value on top is
+## legal but warned about (it does nothing on its own; it is meant to be capsuled).
+##
+## card_name / pool (optional) turn on the card-pool checks: capsule targets must exist,
+## premade cards may only capsule premade cards, a card may not capsule itself (a loop), and
+## a player card may not use a premade card's name. pool = "premade", "player" or "" (a card
+## in play or in the designer: no pool rules for its own name).
 
 
 ## One entry per node: {depth, role, warn: [texts], err: [texts]}.
 ##   warn = allowed but suspicious, err = illegal (the card can't be built or played).
-static func analyze(list: Array) -> Array:
+static func analyze(list: Array, card_name := "", pool := "") -> Array:
 	var out := []
 	for g in list:
-		out.append({"depth": 0, "role": "", "warn": [], "err": []})
+		out.append({"depth": 0, "role": "", "want": "", "warn": [], "err": []})
 	if list.any(func(g): return not Glyphs.DEFS.has(g.id)):
 		return out
 	var i := 0
 	while i < list.size():
 		var g: Dictionary = list[i]
-		if Glyphs.category(g.id) != "effect":
-			out[i].err.append(_t("CHECK_OBJTYPE_PLACE" if g.id == "objtype" else "CHECK_NOT_AN_INPUT"))
+		if i > 0:
+			out[i].err.append(_t("CHECK_EXTRA_NODE"))
+		elif g.id == "objtype":
+			out[i].err.append(_t("CHECK_OBJTYPE_PLACE"))
+		elif g.id == "string":
+			out[i].err.append(_t("CHECK_STRING_ON_TOP"))
+		elif not Glyphs.fits("any", g.id):
+			out[i].err.append(_t("CHECK_NOT_AN_INPUT"))
+		elif g.id in Glyphs.VALUES:
+			out[i].warn.append(_t("CHECK_VALUE_ON_TOP"))
 		i = _take_args(list, out, i, 1)
 	# Copy target needs a target picked before it on the card
 	for k in list.size():
 		if list[k].id == "copyt" and not list.slice(0, k).any(
 				func(x): return x.id in Glyphs.TARGETS and x.id != "copyt"):
 			out[k].warn.append(_t("CHECK_COPY_NOTHING"))
+	for k in list.size():
+		if list[k].id == "capsule":
+			_capsule_check(list, out, k, card_name, pool)
+	for e in out:
+		e.erase("want")
 	return out
 
 
 ## All blocking problems of a card, as text. Empty = legal.  (JS: cardErrors)
-static func errors(list: Array) -> Array[String]:
+static func errors(list: Array, card_name := "", pool := "") -> Array[String]:
 	var e: Array[String] = []
 	if list.is_empty():
 		e.append(_t("CHECK_EMPTY_CARD"))
@@ -40,12 +62,12 @@ static func errors(list: Array) -> Array[String]:
 	if list.any(func(g): return not Glyphs.DEFS.has(g.id)):
 		e.append(_t("CHECK_UNKNOWN_NODE"))
 		return e
-	var an := analyze(list)
+	if pool == "player" and CardPools.is_premade_name(card_name):
+		e.append(_t("CHECK_NAME_PREMADE", {"card": card_name}))
+	var an := analyze(list, card_name, pool)
 	for i in list.size():
 		for text in an[i].err:
 			e.append(_t("CHECK_ERROR_LINE", {"node": Glyphs.name_of(list[i].id), "n": i + 1, "text": text}))
-	if not list.any(func(g): return Glyphs.category(g.id) == "effect"):
-		e.append(_t("CHECK_NO_ABILITY"))
 	return e
 
 
@@ -78,7 +100,8 @@ static func _take(list: Array, out: Array, i: int, depth: int, want: String, lab
 		return i
 	out[i].depth = depth
 	out[i].role = _t(label)  # the designer shows it as a pill; the web had "→ " in front
-	if want == "num" and list[i].id == "string":
+	out[i].want = want
+	if (want == "num" or want == "any") and list[i].id == "string":
 		out[i].err.append(_t("CHECK_STRING_NOT_NUMBER"))
 	return _take_args(list, out, i, depth + 1)
 
@@ -92,6 +115,29 @@ static func _summon_warn(list: Array, out: Array, k: int, z: int) -> void:
 	elif (t.id == "manual" or t.id == "auto") and ty and ty.id == "objtype" \
 			and not ty.p.get("kind") in ["empty", "zone", "any"]:
 		out[k].warn.append(_t("CHECK_SUMMON_TYPE_NEVER_EMPTY", {"type": Glyphs.type_label(ty.p)}))
+
+
+# Capsule k: is the card it calls there, allowed, and not this card again?
+static func _capsule_check(list: Array, out: Array, k: int, card_name: String, pool: String) -> void:
+	if k + 1 >= list.size() or not Glyphs.fits("str", list[k + 1].id):
+		return  # missing name: _take already reported it
+	var nm := CardPools.fixed_name(list, k)
+	if nm == "":
+		out[k].warn.append(_t("CHECK_CAPSULE_FROM_BOARD"))
+		return
+	var c := CardPools.find(nm, pool == "premade")
+	if c.is_empty():
+		if pool == "premade" and not CardPools.find(nm).is_empty():
+			out[k].err.append(_t("CHECK_CAPSULE_PREMADE_ONLY", {"card": nm}))
+		else:
+			out[k].err.append(_t("CHECK_CAPSULE_NOT_FOUND", {"card": nm}))
+		return
+	if nm == card_name or CardPools.reaches_self(card_name, [list[k], list[k + 1]]):
+		out[k].err.append(_t("CHECK_CAPSULE_LOOP", {"card": card_name}))
+		return
+	# Everything returns a number, but an ability's number is only 1 / 0 (success / fail).
+	if out[k].want == "num" and not c.glyphs.is_empty() and Glyphs.runs(c.glyphs[0].get("id", "")):
+		out[k].warn.append(_t("CHECK_CAPSULE_GIVES_SUCCESS", {"card": nm}))
 
 
 # Static functions have no `self`, so no tr(): ask the TranslationServer directly.

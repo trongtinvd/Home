@@ -40,18 +40,18 @@ func register() -> void:
 		ok(units_on("mine").any(func(u): return u.name == "R" and u.power == 2 and u.hp == 3), "2.9/3.9 → 2/3"))
 
 	test("Round up in front of Summon inputs", func():
-		await play(card([g("summon"), auto("mine", "empty"), g("string", {"text": "U"}), g("round"), v(2.1), g("round"), v(3.2)]))
+		await play(card([g("summon"), auto("mine", "empty"), g("string", {"text": "U"}), g("math1", {"op": "up"}), v(2.1), g("math1", {"op": "up"}), v(3.2)]))
 		ok(units_on("mine").any(func(u): return u.name == "U" and u.power == 3 and u.hp == 4), "2.1/3.2 → 3/4"))
 
 	test("Round down / to nearest", func():
-		await play(card([g("magicdmg"), opp(), g("round", {"mode": "down"}), v(4.9)]))
+		await play(card([g("magicdmg"), opp(), g("math1", {"op": "down"}), v(4.9)]))
 		eq(hp("opp"), 96, "4.9 down = 4")
-		await play(card([g("magicdmg"), opp(), g("round", {"mode": "near"}), v(2.5)]))
+		await play(card([g("magicdmg"), opp(), g("math1", {"op": "near"}), v(2.5)]))
 		eq(hp("opp"), 93, "2.5 nearest = 3"))
 
-	test("Round inside Math is legal; Round with no input is illegal", func():
-		eq(errors_text(card([g("magicdmg"), opp(), g("math2"), g("round"), v(1.5), v(2)])), "", "nested Round")
-		ok(not legal(card([g("magicdmg"), opp(), g("round")])), "Round needs a value"))
+	test("Math1 inside Math is legal; Math1 with no input is illegal", func():
+		eq(errors_text(card([g("magicdmg"), opp(), g("math2"), g("math1", {"op": "up"}), v(1.5), v(2)])), "", "nested Math1")
+		ok(not legal(card([g("magicdmg"), opp(), g("math1")])), "Math1 needs a value"))
 
 	test("Magic damage: no shield, player HP can go below 0", func():
 		Game.players.opp.shield = 5
@@ -91,9 +91,9 @@ func register() -> void:
 				"String \"5\" as damage is illegal")
 		ok(not legal([g("summon"), g("auto"), g("string"), g("string", {"text": "3"}), v(1)]), "String as Power is illegal"))
 
-	test("All sample deck cards are legal", func():
+	test("All premade cards are legal (checked as premade)", func():
 		for s in Game.samples():
-			eq(errors_text(s[1]), "", s[0]))
+			eq(" | ".join(CardCheck.errors(s[1], s[0], "premade")), "", s[0]))
 
 	# --- targets as inputs, Copy target ---
 	test("Executioner: one pick, damage = that creature's HP (Copy target)", func():
@@ -117,11 +117,11 @@ func register() -> void:
 		eq(board_sig(), b, "nothing changes"))
 
 	test("Copy target reuses the target of an earlier ability on the card", func():
-		await play(card([md(2, pick()), md(3, [g("copyt")])]), [zone_key(1, 2)])
+		await play(card([g("and"), md(2, pick()), md(3, [g("copyt")])]), [zone_key(1, 2)])
 		eq(unit_at(1, 2).hp, 7, "Dummy takes 2 + 3"))
 
 	test("Copy target copies Me / Opponent too", func():
-		await play(card([md(1, [g("tme")]), md(2, [g("copyt")])]))
+		await play(card([g("and"), md(1, [g("tme")]), md(2, [g("copyt")])]))
 		eq(hp("me"), 97, "both hit me"))
 
 	test("Copy target does not carry over to the next card", func():

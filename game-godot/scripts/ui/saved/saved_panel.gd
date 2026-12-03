@@ -6,6 +6,10 @@ extends Node
 ##     Export, Edit (load into the designer), ✕ delete
 ##   - Export (designer), Export (row), Export all: write a glyphcast-cards .json file
 ##   - Import: read one or more .json files and save their cards
+##   - Premade tab (2026-12-03): the premade cards, with To hand / To deck / Edit (a copy)
+##
+## Pool rules (CardPools): a card can't be saved or imported under a premade card's name or
+## when it would capsule itself; Export adds the saved cards a card capsules.
 ##
 ## Files: on the desktop a FileDialog asks where to write / what to read (the operating
 ## system's own dialog, see use_native_dialog). In a web build there is no file system to
@@ -16,8 +20,10 @@ extends Node
 
 ## To hand (where = "hand") or To deck (where = "deck") on a saved card.
 signal add_requested(where: String, card_name: String, glyphs: Array)
-## Edit on a saved card.
+## Edit on a saved card (or a copy of a premade card).
 signal edit_requested(card: Dictionary)
+## To hand / To deck on a premade card (main.gd makes it with pool "premade").
+signal premade_add_requested(where: String, card_name: String, glyphs: Array)
 
 const RowScene := preload("res://scenes/saved/saved_card_row.tscn")
 
@@ -27,6 +33,7 @@ static var last_dir := ""
 var _list: Container
 var _empty_label: Label
 var _designer: CardDesigner
+var _premade_list: Container
 ## The open file dialog, if any (only one at a time).
 var _dialog: FileDialog
 ## Cards waiting for the export dialog's answer.
@@ -50,6 +57,30 @@ func setup(list: Container, save_button: Button, export_card_button: Button, imp
 	render()
 
 
+## The Premade tab's list. Built once: premade cards don't change while playing.
+func setup_premade(list: Container) -> void:
+	_premade_list = list
+	for c in CardPools.premade():
+		var row: SavedCardRow = RowScene.instantiate()
+		list.add_child(row)
+		row.show_card(c, -1, "premade")
+		row.to_hand_pressed.connect(func(x): premade_add_requested.emit("hand", x.name, Glyphs.clone(x.glyphs)))
+		row.to_deck_pressed.connect(func(x): premade_add_requested.emit("deck", x.name, Glyphs.clone(x.glyphs)))
+		# Edit = a copy under a free name: the premade name can't be saved by the player.
+		row.edit_pressed.connect(func(x): edit_requested.emit({"name": copy_name(x.name), "glyphs": Glyphs.clone(x.glyphs)}))
+
+
+## "Fire Bolt copy", "Fire Bolt copy 2"... the first name no pool uses.
+func copy_name(card_name: String) -> String:
+	var n := 1
+	while true:
+		var nm := tr("CARD_COPY_NAME" if n == 1 else "CARD_COPY_NAME_N").format({"card": card_name, "n": n})
+		if CardPools.find(nm).is_empty():
+			return nm
+		n += 1
+	return card_name
+
+
 ## Rebuild the list from the file. A handful of rows, so rebuilding is simplest.  (JS: renderSaved)
 func render() -> void:
 	for child in _list.get_children():
@@ -61,7 +92,7 @@ func render() -> void:
 	for i in cards.size():
 		var row: SavedCardRow = RowScene.instantiate()
 		_list.add_child(row)
-		row.show_card(cards[i], i)
+		row.show_card(cards[i], i, "player")
 		row.to_hand_pressed.connect(func(c): add_requested.emit("hand", c.name, Glyphs.clone(c.glyphs)))
 		row.to_deck_pressed.connect(func(c): add_requested.emit("deck", c.name, Glyphs.clone(c.glyphs)))
 		row.export_pressed.connect(func(c): export_cards([c], SavedCards.file_safe(c.name)))
@@ -80,7 +111,11 @@ func save_current() -> void:
 		return
 	var card_name: String = c.name
 	if card_name == "":
-		card_name = tr("CARD_DEFAULT_NAME").format({"n": SavedCards.load_all().size() + 1})
+		card_name = CardPools.default_name()  # "Card N": the first N no pool uses
+	var refused := SavedCards.check_save(card_name, c.glyphs)
+	if refused:
+		Game.game_log("LOG_SAVE_REFUSED", "hit", {"card": card_name, "reason": tr(refused)})
+		return
 	if SavedCards.save(card_name, c.glyphs):
 		Game.game_log("LOG_SAVED", "sys", {"card": card_name})
 	else:
@@ -109,11 +144,13 @@ func export_all() -> void:
 	export_cards(SavedCards.load_all().filter(SavedCards.valid_card), "glyphcast-cards")
 
 
-## Ask where to write `cards`, suggesting <base_name>.json.  (JS: exportCards)
+## Ask where to write `cards`, suggesting <base_name>.json. The saved cards they capsule
+## go into the file too (CardPools.dependencies), so it works on its own.  (JS: exportCards)
 func export_cards(cards: Array, base_name: String) -> void:
 	if cards.is_empty():
 		Game.game_log("LOG_NOTHING_TO_EXPORT", "dim")
 		return
+	cards = SavedCards.with_dependencies(cards)
 	var file_name := base_name + ".json"
 	if OS.has_feature("web"):
 		JavaScriptBridge.download_buffer(SavedCards.cards_to_json(cards).to_utf8_buffer(), file_name, "application/json")
@@ -167,6 +204,8 @@ func import_text(text: String, file_name: String) -> int:
 
 
 func _log_import(r: Dictionary, file_name: String) -> void:
+	for x in r.get("refused", []):
+		Game.game_log("LOG_IMPORT_REFUSED", "hit", {"card": x.name, "reason": tr(x.reason)})
 	if r.error:
 		Game.game_log("LOG_IMPORT_FAILED", "hit", {"file": file_name, "error": tr(r.error)})
 	elif r.added == 0:

@@ -17,6 +17,7 @@ func register() -> void:
 		["Then with targets inside each ability", card([then_(), md(1), sum("X", 1, 1, pick("mine", "empty"))])],
 		["Then nested: Then Then A B C", card([then_(), then_(), md(1), md(2), md(3)])],
 		["Then nested in the second slot", card([then_(), md(1), then_(), md(2), md(3)])],
+		["Then with a value as an input (2026-12-03: inputs take any node)", card([then_(), md(1), v(2)])],
 	]
 	for entry in legal_cards:
 		var gl: Array = entry[1]
@@ -25,7 +26,8 @@ func register() -> void:
 	var illegal := [
 		["Then on its own", [then_()]],
 		["Then with one ability", card([then_(), md(1)])],
-		["Then with a value instead of an ability", card([then_(), md(1), v(2)])],
+		["Then with a String as an input", card([then_(), md(1), g("string")])],
+		["Then followed by a leftover ability", card([then_(), md(1), md(2), md(3)])],
 		["Then whose second slot is a Target", card([then_(), md(1), g("auto")])],
 		["Then Then with only two abilities", card([then_(), then_(), md(1), md(2)])],
 		["Target in front of Then (old style)", card([opp(), then_(), md(1), md(2)])],
@@ -75,6 +77,8 @@ func register() -> void:
 		await play(card([then_(), then_(), nope(1), md(2), md(3)]))
 		eq(hp("opp"), 100, "nothing hit"))
 
-	test("Then: abilities after a Then on the card still run", func():
-		await play(card([then_(), nope(1), md(2), md(3)]))
-		eq(hp("opp"), 97, "the Then failed, the next ability ran"))
+	test("Then: a value 0 as the first input stops it, non-zero lets it go on", func():
+		await play(card([then_(), v(0), md(4)]))
+		eq(hp("opp"), 100, "0: second never ran")
+		await play(card([then_(), v(2), md(4)]))
+		eq(hp("opp"), 96, "2: second ran"))

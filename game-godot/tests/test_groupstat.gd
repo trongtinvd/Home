@@ -34,8 +34,9 @@ func register() -> void:
 
 	test("Legal: Backstab", func(): eq(errors_text(backstab()), "", "should be legal"))
 
-	test("Illegal: Group stat on its own", func():
-		ok(CardCheck.errors([g("groupstat")]).size() > 0, "loose Group stat must be illegal"))
+	test("Group stat on its own is legal but warned about", func():
+		eq(errors_text([g("groupstat")]), "", "a value on top is legal")
+		ok(CardCheck.analyze([g("groupstat")])[0].warn.size() > 0, "warned"))
 
 	# The text dump is English here, like the web test (the game has only English so far).
 	test("Export lists every node and round-trips the JSON", func():

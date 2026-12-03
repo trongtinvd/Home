@@ -26,6 +26,9 @@ const SUITES := [
 	"res://tests/test_attachments.gd",
 	"res://tests/test_designer.gd",
 	"res://tests/test_saved_cards.gd",
+	"res://tests/test_logic.gd",
+	"res://tests/test_capsules.gd",
+	"res://tests/test_pools.gd",
 ]
 ## Where the saved-card tests write (not your real saved cards).
 const SCRATCH_SAVED := "user://test_saved_cards.json"
@@ -84,7 +87,7 @@ func run_all(ctx := {}) -> Array:
 func _put_game_aside() -> Dictionary:
 	var keep := {
 		"board": Game.board, "players": Game.players, "hand": Game.hand, "queue": Game.queue,
-		"gy": Game.gy, "deck": Game.deck, "lib": Game.lib, "play_no": Game.play_no,
+		"gy": Game.gy, "deck": Game.deck, "play_no": Game.play_no,
 		"over": Game.over, "busy": Game.busy, "demo": Game.demo_attachments,
 		"saved_path": SavedCards.path,
 	}
@@ -102,16 +105,19 @@ func _fresh_game() -> void:
 	Game.queue = []
 	Game.gy = []
 	Game.deck = []
-	Game.lib = []
+	Settings.overrides.clear()
 	Game.test_log.clear()
 	Game.test_log_keys.clear()
 	Game.reset_board()  # the sample creatures, new players, over / busy off
 	DirAccess.remove_absolute(SCRATCH_SAVED)  # no saved cards
+	SavedCards.forget_cache()
 
 
 func _bring_game_back(keep: Dictionary) -> void:
 	DirAccess.remove_absolute(SCRATCH_SAVED)
-	for k in ["board", "players", "hand", "queue", "gy", "deck", "lib", "play_no", "over", "busy"]:
+	SavedCards.forget_cache()
+	Settings.overrides.clear()
+	for k in ["board", "players", "hand", "queue", "gy", "deck", "play_no", "over", "busy"]:
 		Game.set(k, keep[k])
 	Game.demo_attachments = keep.demo
 	SavedCards.path = keep.saved_path

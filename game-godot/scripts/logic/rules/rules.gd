@@ -12,7 +12,13 @@ extends RefCounted
 ## coroutine (it contains `await`), and its callers `await` it too. When nothing actually
 ## waits, `await` returns at once.
 ##
-## Every ability returns 1 (success or partial success) or 0 (true fail).
+## Every node returns a number (2026-12-03): abilities 1 (success or partial success) or
+## 0 (true fail), logic nodes what their rule says, values their value. "True" = non-zero.
+## A card has ONE top node; eval_any() runs it, whatever kind it is.
+##
+## Capsules run another card (looked up by name in CardPools) like a function call, with
+## its own Copy-target scope. A call stack (_stack) refuses loops at run time; limits from
+## settings.ini cap the depth and the number of calls per Play.
 
 var game: Node
 var targets: Targets
@@ -21,6 +27,12 @@ var targets: Targets
 var aborting := false
 ## The most recent target picked on the card that is resolving (Copy target reads it).  (JS: CTX.last)
 var _last_target: Variant = null
+## Names of the cards running right now: the spell zone card first, then each capsule.
+var _stack: Array[String] = []
+## Capsule calls made during this Play (settings: capsule_max_calls).
+var _calls := 0
+## True while a premade card (or a card it capsules) runs: it may only capsule premade cards.
+var _premade_only := false
 
 
 func _init(g: Node) -> void:
@@ -37,17 +49,18 @@ func play_all() -> void:
 	game.busy = true
 	game.play_no += 1
 	game.game_log("LOG_PLAY_HEADER", "sys", {"n": game.play_no})
+	_calls = 0
 	game.state()
 	while not game.queue.is_empty() and not game.over:
 		var card: Dictionary = game.queue.pop_back()
 		game.state()
 		game.emit_event({"type": "stack", "card": card, "message": "STACK_RESOLVING"})
 		game.game_log("LOG_RESOLVING", "sys", {"card": card.name})
-		var bad := CardCheck.errors(card.glyphs)
+		var bad := CardCheck.errors(card.glyphs, card.name)
 		if bad:
 			game.game_log("LOG_FIZZLE_ILLEGAL", "hit", {"card": card.name, "error": bad[0]})
 		else:
-			await run_glyphs(card.glyphs)
+			await run_glyphs(card.glyphs, card.name, card.get("pool", ""))
 			if aborting:  # the board was reset during a pick: this card goes to the graveyard
 				game.gy.push_back(card)
 				game.busy = false
@@ -62,22 +75,25 @@ func play_all() -> void:
 	game.state()
 
 
-## Run a card's abilities in order.  (JS: runGlyphs)
-func run_glyphs(list: Array) -> void:
+## Run a card: its one top node. Returns what that node returned.  (JS: runGlyphs)
+## pool = "premade" for a card that came from the premade pool (Game.mk(..., "premade")).
+func run_glyphs(list: Array, card_name := "", pool := "") -> float:
 	_last_target = null
-	for inst in parse_card(list):
-		if game.over or aborting:
-			break
-		_chip(inst._i)
-		_wait(1.0)
-		if Glyphs.category(inst.id) == "effect":
-			await execute(inst, true)
-		else:
-			game.game_log("LOG_NODE_UNUSED", "dim", {"node": Glyphs.name_of(inst.id)})
+	_stack = [card_name]
+	_premade_only = pool == "premade"
+	var trees := parse_card(list)
+	if trees.is_empty() or game.over or aborting:
+		return 0.0
+	_chip(trees[0]._i)
+	_wait(1.0)
+	var r := await eval_any(trees[0])
+	_stack = []
+	return r
 
 
 ## Turn the flat node list into function-call trees.  (JS: parseCard)
 ## Each node becomes {id, p, _i (index on the card), args: [input trees, null = missing]}.
+## A legal card gives exactly one tree; more trees = leftover nodes (CardCheck's error).
 func parse_card(list: Array) -> Array:
 	var pos := {"i": 0}  # a Dictionary so _node() can move it forward (ints are copied)
 	var out := []
@@ -100,14 +116,38 @@ func _node(list: Array, pos: Dictionary) -> Dictionary:
 
 # ---------- abilities ----------
 
-## Run one ability: 1 = success, 0 = fail.  (JS: execute)
-func execute(inst: Dictionary, top: bool) -> int:
-	var r := 0
+## Run any node and get its number: abilities and logic nodes run (execute), values are
+## read (eval_expr). A missing node gives 0.
+func eval_any(e: Variant) -> float:
+	if e == null:
+		return 0.0
+	if Glyphs.runs(e.id):
+		return await execute(e)
+	return float(await eval_expr(e, "num", 0.0))
+
+
+## Run one ability or logic node. Abilities give 1 = success, 0 = fail.  (JS: execute)
+func execute(inst: Dictionary) -> float:
 	match inst.id:
-		"summon": r = await summon(inst)
-		"magicdmg": r = await magic_damage(inst)
-		"then": r = await then_node(inst, top)
-	return 1 if r else 0
+		"summon": return 1.0 if await summon(inst) else 0.0
+		"magicdmg": return 1.0 if await magic_damage(inst) else 0.0
+		"then": return await then_node(inst)
+		"if": return await if_node(inst)
+		"and": return await all_node(inst, true)
+		"all": return await all_node(inst, true)
+		"any": return await all_node(inst, false)
+		"choose": return await choose_node(inst)
+	return 0.0
+
+
+## Run an input of a logic node. Lights its chip when it belongs to the card in the spell
+## zone (not to a capsuled card, whose chips aren't shown).
+func _child(e: Variant) -> float:
+	if e == null:
+		return 0.0
+	if _stack.size() <= 1 and Glyphs.runs(e.id):
+		_chip(e._i)
+	return await eval_any(e)
 
 
 ## Summon(Zone, Name, Power, HP)
@@ -128,7 +168,7 @@ func summon(inst: Dictionary) -> int:
 	if t.has_unit():
 		game.game_log("LOG_SUMMON_OCCUPIED", "dim", {"name": t.first_unit().name})
 		return 0
-	# Name may be empty; Power and HP round down (put a Round node in front to round up); no HP minimum
+	# Name may be empty; Power and HP round down (put a Math1 "Round up" node in front to round up); no HP minimum
 	var nm := str(await eval_expr(_arg(inst, 1), "str", ""))
 	var power := floorf(await eval_expr(_arg(inst, 2), "num", 1))
 	var hp := floorf(await eval_expr(_arg(inst, 3), "num", 1))
@@ -181,28 +221,170 @@ func magic_damage(inst: Dictionary) -> int:
 	return 1  # it got to the damage part: success, even for 0 damage
 
 
-## Then(A, B)
-func then_node(inst: Dictionary, top: bool) -> int:
-	var r1 := await _then_run(_arg(inst, 0), top)
+## Then(A, B): B only runs if A gave non-zero. 1 if both did.
+func then_node(inst: Dictionary) -> float:
+	var r1 := await _then_run(_arg(inst, 0))
 	if game.over or aborting:
-		return r1
-	if not r1:
+		return 1.0 if r1 != 0 else 0.0
+	if r1 == 0:
 		game.game_log("LOG_THEN_FIRST_FAILED", "dim")
-		return 0
-	var r2 := await _then_run(_arg(inst, 1), top)
+		return 0.0
+	var r2 := await _then_run(_arg(inst, 1))
 	if aborting:
-		return 0
-	game.game_log("LOG_THEN_BOTH" if r2 else "LOG_THEN_SECOND_FAILED", "dim")
-	return 1 if r2 else 0
+		return 0.0
+	game.game_log("LOG_THEN_BOTH" if r2 != 0 else "LOG_THEN_SECOND_FAILED", "dim")
+	return 1.0 if r2 != 0 else 0.0
 
 
-func _then_run(e: Variant, top: bool) -> int:
+func _then_run(e: Variant) -> float:
 	if e == null:
 		game.game_log("LOG_THEN_MISSING", "dim")
-		return 0
-	if top:
-		_chip(e._i)
-	return await execute(e, top)
+		return 0.0
+	return await _child(e)
+
+
+## If(Condition, A, B): the condition runs once, then only one branch. Returns what that
+## branch returned (a missing branch gives 0; "do nothing but succeed" = Value 1 there).
+func if_node(inst: Dictionary) -> float:
+	var c := await _child(_arg(inst, 0))
+	if game.over or aborting:
+		return 0.0
+	var yes := c != 0
+	game.game_log("LOG_IF", "dim", {"v": _num3(c), "branch": tr("IF_BRANCH_TRUE" if yes else "IF_BRANCH_FALSE")})
+	var branch: Variant = _arg(inst, 1 if yes else 2)
+	if branch == null:
+		game.game_log("LOG_LOGIC_MISSING", "dim", {"node": Glyphs.name_of("if")})
+		return 0.0
+	return await _child(branch)
+
+
+## And(A, B) / All(...) (need_all = true) and Any(...) (need_all = false): every input runs,
+## whatever the others gave. 1 if all of them (or at least one) gave non-zero.
+func all_node(inst: Dictionary, need_all: bool) -> float:
+	var good := 0
+	for e in inst.args:
+		if game.over or aborting:
+			break
+		if e == null:
+			game.game_log("LOG_LOGIC_MISSING", "dim", {"node": Glyphs.name_of(inst.id)})
+			continue
+		var r: float = await _child(e)
+		if r != 0:
+			good += 1
+	if aborting:
+		return 0.0
+	var n: int = inst.args.size()
+	var all_good: bool = good == n if need_all else good > 0
+	game.game_log("LOG_ALL_RESULT", "dim", {"node": Glyphs.name_of(inst.id), "good": good, "n": n,
+			"result": tr("RESULT_TRUE" if all_good else "RESULT_FALSE")})
+	return 1.0 if all_good else 0.0
+
+
+## Choose(A, B): the player picks which one runs. Returns what it returned; skipped = 0.
+func choose_node(inst: Dictionary) -> float:
+	var branches := [_arg(inst, 0), _arg(inst, 1)]
+	var keys: Array[String] = []
+	var labels := {}
+	for k in 2:
+		var key := "branch:%d" % k
+		keys.append(key)
+		labels[key] = tr("CHOOSE_OPTION").format({"n": k + 1, "what": summary(branches[k])})
+	var key := await choose_branch(tr("CHOOSE_PROMPT").format({"card": _stack.back() if _stack else ""}), keys, labels)
+	if aborting:
+		return 0.0
+	if key == "":
+		game.game_log("LOG_CHOOSE_SKIPPED", "dim")
+		return 0.0
+	var picked: Variant = branches[keys.find(key)]
+	game.game_log("LOG_CHOOSE", "dim", {"what": labels[key]})
+	if picked == null:
+		game.game_log("LOG_LOGIC_MISSING", "dim", {"node": Glyphs.name_of("choose")})
+		return 0.0
+	return await _child(picked)
+
+
+## A short text for a node and its direct inputs: "Magic damage (Opponent, Value 4)".
+func summary(e: Variant) -> String:
+	if e == null:
+		return tr("CHOOSE_NOTHING")
+	var parts := []
+	for a in e.args:
+		if a != null:
+			parts.append(Glyphs.label(a))
+	var text := Glyphs.label(e)
+	return text if parts.is_empty() else tr("NODE_DETAIL").format({"node": text, "detail": ", ".join(PackedStringArray(parts))})
+
+
+## Ask the player to pick one of `keys` (a Choose node), through the same "choose" event and
+## Game.choose_target() as a target pick. Tests answer from Game.test_picks. "" = skipped.
+func choose_branch(prompt: String, keys: Array[String], labels: Dictionary) -> String:
+	if game.test_picks != null:
+		while true:
+			if game.test_picks.is_empty():
+				return ""
+			var k: String = game.test_picks.pop_front()
+			if k == "" or k in keys:
+				return k
+			game.game_log("LOG_NOT_VALID_CHOICE", "dim")
+	var request := TargetRequest.new(prompt, keys, labels)
+	request.kind = "branch"
+	game.choosing = request
+	game.emit_event({"type": "choose", "request": request})
+	var key: String = await request.chosen
+	return key
+
+
+# ---------- capsules ----------
+
+## Capsule(Name): run the card with that name from the card pools and give back what its
+## top node gave. Its own Copy target scope: it sees no target picked outside it, and its
+## picks don't leak out. Refused (0, with a log line) when the card isn't found, is illegal,
+## is already running (a loop), or a limit from settings.ini is reached.
+func capsule(e: Dictionary) -> float:
+	var nm := str(await eval_expr(_arg(e, 0), "str", "")).strip_edges()
+	if aborting:
+		return 0.0
+	if nm == "":
+		game.game_log("LOG_CAPSULE_NO_NAME", "dim")
+		return 0.0
+	var c := CardPools.find(nm, _premade_only)
+	if c.is_empty():
+		var why := "LOG_CAPSULE_PREMADE_ONLY" if _premade_only and not CardPools.find(nm).is_empty() else "LOG_CAPSULE_NOT_FOUND"
+		game.game_log(why, "dim", {"card": nm})
+		return 0.0
+	if nm in _stack:
+		game.game_log("LOG_CAPSULE_LOOP", "dim", {"card": nm})
+		return 0.0
+	var max_depth := int(Settings.number("rules", "capsule_max_depth", 32))
+	if _stack.size() > max_depth:  # _stack = the spell zone card + one name per capsule level
+		game.game_log("LOG_CAPSULE_TOO_DEEP", "dim", {"card": nm, "max": max_depth})
+		return 0.0
+	var max_calls := int(Settings.number("rules", "capsule_max_calls", 1000))
+	if _calls >= max_calls:
+		game.game_log("LOG_CAPSULE_TOO_MANY", "dim", {"card": nm, "max": max_calls})
+		return 0.0
+	var bad := CardCheck.errors(c.glyphs, c.name, c.pool)
+	if bad:
+		game.game_log("LOG_CAPSULE_ILLEGAL", "dim", {"card": nm, "error": bad[0]})
+		return 0.0
+	_calls += 1
+	game.game_log("LOG_CAPSULE_RUN", "sys", {"card": nm, "depth": _stack.size()})
+	var keep_target: Variant = _last_target
+	var keep_premade := _premade_only
+	_last_target = null
+	_premade_only = _premade_only or c.pool == "premade"
+	_stack.append(nm)
+	var trees := parse_card(c.glyphs)
+	var r := 0.0
+	if not trees.is_empty():
+		r = await eval_any(trees[0])
+	_stack.pop_back()
+	_last_target = keep_target
+	_premade_only = keep_premade
+	if aborting:
+		return 0.0
+	game.game_log("LOG_CAPSULE_RESULT", "dim", {"card": nm, "v": _num3(r)})
+	return r
 
 
 ## Deal damage to a Unit or a Player. Rounds down, ignores shields.  (JS: damage)
@@ -331,14 +513,12 @@ func eval_expr(e: Variant, want: String, fallback: Variant) -> Variant:
 			game.game_log("LOG_STRING", "dim", {"label": Glyphs.string_label(p), "v": v})
 		"groupstat":
 			v = eval_group(e.p)
-		"round":
+		"math1":
 			var a: float = await eval_expr(_arg(e, 0), "num", 0)
-			match e.p.get("mode"):
-				"down": v = floorf(a)
-				"near": v = floorf(a + 0.5)  # .5 always rounds up, like JS Math.round
-				_: v = ceilf(a)
-			game.game_log("LOG_ROUND", "dim", {"mode": Glyphs.round_text(e.p.get("mode")),
-					"a": _num3(a), "v": Glyphs.num_text(v)})
+			v = _math1(e.p.get("op"), a)
+			game.game_log("LOG_MATH1", "dim", {"op": Glyphs.op1_text(e.p.get("op")), "a": _num3(a), "v": _num3(v)})
+		"capsule":
+			v = await capsule(e)
 		"math2":
 			var a: float = await eval_expr(_arg(e, 0), "num", 0)
 			var b: float = await eval_expr(_arg(e, 1), "num", 0)
@@ -364,6 +544,22 @@ func _math(op: String, a: float, b: float) -> float:
 		"log": v = 0.0 if (a <= 0 or b <= 0 or b == 1) else log(a) / log(b)
 		"min": v = minf(a, b)
 		"max": v = maxf(a, b)
+		"gt": v = 1.0 if a > b else 0.0
+		"lt": v = 1.0 if a < b else 0.0
+		"eq": v = 1.0 if absf(a - b) <= Settings.number("rules", "equal_epsilon", 0.0001) else 0.0
+		"step": v = 1.0 if b >= a else 0.0  # a = edge, like GLSL step(edge, x)
+	return v if is_finite(v) else 0.0
+
+
+## Math1: Not (0 -> 1, anything else -> 0), 1 − x, and the old Round node's modes.
+func _math1(op: String, a: float) -> float:
+	var v := 0.0
+	match op:
+		"not": v = 1.0 if a == 0 else 0.0
+		"oneminus": v = 1.0 - a
+		"down": v = floorf(a)
+		"near": v = floorf(a + 0.5)  # .5 always rounds up, like JS Math.round
+		"up": v = ceilf(a)
 	return v if is_finite(v) else 0.0
 
 
@@ -426,6 +622,8 @@ func _wait(steps: float) -> void:
 	game.emit_event({"type": "wait", "time": steps})
 
 func _chip(index: int) -> void:
+	if _stack.size() > 1:
+		return  # inside a capsule: these indices belong to another card
 	game.emit_event({"type": "chip", "index": index})
 
 func _flash(z: Zone) -> void:

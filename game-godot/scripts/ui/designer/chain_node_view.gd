@@ -21,8 +21,8 @@ signal changed(index: int)
 signal drop_requested(data: Dictionary, at_index: int)
 
 ## Category -> theme variations (themes/main_theme.tres).
-const PANEL_VARIATIONS := {"effect": &"ChainNodeEffect", "target": &"ChainNodeTarget", "value": &"ChainNodeValue"}
-const NAME_VARIATIONS := {"effect": &"ChainNameEffect", "target": &"ChainNameTarget", "value": &"ChainNameValue"}
+const PANEL_VARIATIONS := {"effect": &"ChainNodeEffect", "logic": &"ChainNodeEffect", "target": &"ChainNodeTarget", "value": &"ChainNodeValue"}
+const NAME_VARIATIONS := {"effect": &"ChainNameEffect", "logic": &"ChainNameEffect", "target": &"ChainNameTarget", "value": &"ChainNameValue"}
 
 ## Position of this node on the card (0 = first).
 var index := -1

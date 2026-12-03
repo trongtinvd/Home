@@ -88,6 +88,8 @@ func _ready() -> void:
 	_saved.setup(%SavedList, %SaveCardButton, %ExportCardButton, %ImportButton, %ExportAllButton, _designer)
 	_saved.add_requested.connect(_on_design_add_requested)  # To hand / To deck: same as the designer's buttons
 	_saved.edit_requested.connect(_designer.load_card)
+	_saved.setup_premade(%PremadeList)
+	_saved.premade_add_requested.connect(_on_premade_add_requested)
 
 	# Every button just queues an action (see _do). bind() adds the action type as argument.
 	%ShuffleButton.pressed.connect(_do.bind("shuffle_deck"))
@@ -102,8 +104,8 @@ func _ready() -> void:
 	%ShowBuilderButton.pressed.connect(%RightPanel.flip)
 	%ShowInspectorButton.pressed.connect(%RightPanel.flip)
 	%OtherToggle.pressed.connect(func(): _show_other(not %OtherPanel.visible))
-	for i in 3:
-		%OtherTabs.set_tab_title(i, ["OTHER_TAB_SAVED", "OTHER_TAB_TESTS", "OTHER_TAB_SETTINGS"][i])
+	for i in 4:
+		%OtherTabs.set_tab_title(i, ["OTHER_TAB_SAVED", "OTHER_TAB_PREMADE", "OTHER_TAB_TESTS", "OTHER_TAB_SETTINGS"][i])
 	for drawer: Control in [%DeckDrawer, %GraveDrawer, %EmptyDrawer]:
 		drawer.get_node("Margin/VBox/Header/Close").pressed.connect(_close_drawer)
 
@@ -159,6 +161,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_view_changed(side: bool) -> void:
 	%ViewToggle.text = "BTN_VIEW_TOP" if side else "BTN_VIEW_SIDE"
 	_menu.close()
+	_open_branch_menu()
 
 
 ## Put every 2D panel at its spot of the layout. Runs at start and whenever the window
@@ -396,11 +399,19 @@ func _on_card_edit_pressed(card: Dictionary) -> void:
 ## and can be drawn as pending), and added when the action runs.  (JS: #addHand / #addDeck)
 func _on_design_add_requested(where: String, card_name: String, glyphs: Array) -> void:
 	if card_name == "":
-		# "Card N", N = library size + 1, counting cards still waiting in the queue too.
-		var waiting := _player.pending_actions().filter(
-				func(a): return a.type in ["add_to_hand", "add_to_deck"]).size()
-		card_name = tr("CARD_DEFAULT_NAME").format({"n": Game.lib.size() + 1 + waiting})
+		# "Card N": the first N that no pool and no card in play (or still queued) uses.
+		var taken := Game.card_names()
+		for a in _player.pending_actions():
+			if a.type in ["add_to_hand", "add_to_deck"]:
+				taken[a.card.name] = true
+		card_name = CardPools.default_name(taken)
 	_do("add_to_hand" if where == "hand" else "add_to_deck", Game.mk(card_name, glyphs))
+
+
+## To hand / To deck on the Premade tab: the copy remembers it is premade (its capsules may
+## only call premade cards).
+func _on_premade_add_requested(where: String, card_name: String, glyphs: Array) -> void:
+	_do("add_to_hand" if where == "hand" else "add_to_deck", Game.mk(card_name, glyphs, "premade"))
 
 
 func _on_deck_entry_input(event: InputEvent, card: Dictionary) -> void:
@@ -492,6 +503,19 @@ func _start_targeting(request: TargetRequest) -> void:
 	%StackMessage.text = request.prompt
 	%StackMessage.theme_type_variation = &"StackPrompt"
 	_apply_target_marks()
+	_open_branch_menu()
+
+
+## A Choose node asks which input to run (request.kind "branch"): a menu in the middle of
+## the board lists the two options. Clicking the board opens it again if it was closed.
+func _open_branch_menu() -> void:
+	if _request == null or _request.kind != "branch":
+		return
+	var entries := []
+	for k in _request.keys:
+		entries.append([k, _request.labels.get(k, k)])
+	var r := _board3d.ui_rect(BoardLayout.BOARD)
+	_menu.open(_request.prompt, entries, r.get_center() - Vector2(120, 40))
 
 
 func _end_targeting() -> void:
@@ -528,7 +552,9 @@ func _legal_keys(obj: Dictionary) -> Array[String]:
 
 
 ## Yellow on what can be picked, everything else darkened. Also clears the marks.
+## A Choose (branch) request marks nothing: its options are in the menu.
 func _apply_target_marks() -> void:
+	var picking := _request != null and _request.kind == "target"
 	for r in Game.ROWS:
 		for c in Game.COLS:
 			var zone_ok := _legal("zone:%d:%d" % [r, c])
@@ -536,16 +562,17 @@ func _apply_target_marks() -> void:
 			var any_obj := false
 			for p in pieces:
 				any_obj = any_obj or not _legal_keys(p.data).is_empty()
-			var dim := _request != null and not zone_ok and not any_obj
+			var dim := picking and not zone_ok and not any_obj
 			for p in pieces:
 				p.set_mark(1 if _legal("obj:%d" % p.data.object_id) else (2 if dim else 0))
 			_board3d.set_tile_mark(r, c, 1 if zone_ok else (2 if dim else 0))
 	for who in ["opp", "me"]:
 		var ok := _legal("player:" + who)
-		_board3d.set_plate_mark(who, 1 if ok else (2 if _request != null else 0))
+		_board3d.set_plate_mark(who, 1 if ok else (2 if picking else 0))
 
 
 func _on_zone_pressed(row: int, col: int) -> void:
+	_open_branch_menu()
 	var key := "zone:%d:%d" % [row, col]
 	if _legal(key):
 		_pick(key)
@@ -559,6 +586,9 @@ func _on_face_pressed(who: String) -> void:
 func _on_object_pressed(piece: ObjectPiece3D) -> void:
 	if _request == null:
 		return
+	if _request.kind == "branch":
+		_open_branch_menu()
+		return
 	var keys := _legal_keys(piece.data)
 	var own := "obj:%d" % piece.data.object_id
 	if keys.is_empty():
@@ -571,7 +601,7 @@ func _on_object_pressed(piece: ObjectPiece3D) -> void:
 
 func _on_object_hovered(piece: ObjectPiece3D) -> void:
 	_inspector.show_object(piece.data)
-	if _request == null:
+	if _request == null or _request.kind == "branch":
 		return
 	var keys := _legal_keys(piece.data)
 	if keys and not _legal("obj:%d" % piece.data.object_id):
@@ -633,7 +663,7 @@ func run_tests() -> Array:
 			row.add_child(msg)
 		%TestList.add_child(row)
 	_show_other(true)  # the results are on the Other side of the hand tray
-	%OtherTabs.current_tab = 1
+	%OtherTabs.current_tab = %OtherTabs.get_node("TestsTab").get_index()
 	Game.game_log("LOG_TESTS_DONE", "good" if passed == results.size() else "hit",
 			{"passed": passed, "total": results.size()})
 	return results

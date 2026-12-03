@@ -15,11 +15,14 @@ extends Node
 
 
 ## Categories, in palette order: [id, title key].  (JS: CATS)
-const CATS := [["effect", "CAT_EFFECT"], ["target", "CAT_TARGET"], ["value", "CAT_VALUE"]]
+## "logic" (2026-12-03): the nodes that combine abilities and values (Then, If, And, All,
+## Any, Choose, Capsule). They run like abilities; only the palette groups them apart.
+const CATS := [["effect", "CAT_EFFECT"], ["logic", "CAT_LOGIC"], ["target", "CAT_TARGET"], ["value", "CAT_VALUE"]]
 
 ## Category colors (from base.css), for chips and the palette.
 const CAT_COLORS := {
 	"effect": Color("#e5534b"),
+	"logic": Color("#e5534b"),
 	"target": Color("#4c9aff"),
 	"value": Color("#f778ba"),
 }
@@ -30,7 +33,13 @@ const CAT_COLORS := {
 const DEFS := {
 	"summon": {"c": "effect"},
 	"magicdmg": {"c": "effect"},
-	"then": {"c": "effect"},
+	"then": {"c": "logic"},
+	"if": {"c": "logic"},
+	"and": {"c": "logic"},
+	"all": {"c": "logic"},
+	"any": {"c": "logic"},
+	"choose": {"c": "logic"},
+	"capsule": {"c": "logic"},
 	"manual": {"c": "target"},
 	"auto": {"c": "target"},
 	"tme": {"c": "target"},
@@ -41,7 +50,7 @@ const DEFS := {
 	"string": {"c": "value"},
 	"math2": {"c": "value"},
 	"groupstat": {"c": "value"},
-	"round": {"c": "value"},
+	"math1": {"c": "value"},
 }
 
 ## The four stats, as dropdown options (value, text key). Value and Group stat share them.
@@ -86,27 +95,43 @@ var PARAMS := {
 			"options": [STAT_OPTIONS[1], STAT_OPTIONS[0], STAT_OPTIONS[2], STAT_OPTIONS[3]],
 			"show": func(p): return p.agg != "count"},
 	],
-	"round": [
-		{"key": "mode", "label": "PARAM_ROUND", "default": "up", "type": "select",
-			"options": [["up", "OPT_ROUND_UP"], ["down", "OPT_ROUND_DOWN"], ["near", "OPT_ROUND_NEAR"]]},
+	"math1": [
+		{"key": "op", "label": "PARAM_OPERATION", "default": "not", "type": "select",
+			"options": [["not", "OPT_OP1_NOT"], ["oneminus", "OPT_OP1_ONEMINUS"], ["up", "OPT_ROUND_UP"],
+				["down", "OPT_ROUND_DOWN"], ["near", "OPT_ROUND_NEAR"]]},
 	],
+	# All / Any: how many inputs. A dropdown (not a number field) so changing it redraws the card.
+	"all": [{"key": "count", "label": "PARAM_COUNT", "default": 2, "type": "select", "options": COUNT_OPTIONS}],
+	"any": [{"key": "count", "label": "PARAM_COUNT", "default": 2, "type": "select", "options": COUNT_OPTIONS}],
 	"math2": [
 		{"key": "op", "label": "PARAM_OPERATION", "default": "add", "type": "select",
 			"options": [["add", "OPT_OP_ADD"], ["sub", "OPT_OP_SUB"], ["mul", "OPT_OP_MUL"], ["div", "OPT_OP_DIV"],
-				["mod", "OPT_OP_MOD"], ["pow", "OPT_OP_POW"], ["log", "OPT_OP_LOG"], ["min", "OPT_OP_MIN"], ["max", "OPT_OP_MAX"]]},
+				["mod", "OPT_OP_MOD"], ["pow", "OPT_OP_POW"], ["log", "OPT_OP_LOG"], ["min", "OPT_OP_MIN"], ["max", "OPT_OP_MAX"],
+				["gt", "OPT_OP_GT"], ["lt", "OPT_OP_LT"], ["eq", "OPT_OP_EQ"], ["step", "OPT_OP_STEP"]]},
 	],
 }
 
+## All / Any input counts.
+const COUNT_MIN := 2
+const COUNT_MAX := 8
+const COUNT_OPTIONS := [[2, "2"], [3, "3"], [4, "4"], [5, "5"], [6, "6"], [7, "7"], [8, "8"]]
+
 ## Inputs of each node, in order: [kind, label key].  (JS: ARGS)
-## Kinds: "eff" (ability), "tgt" (target), "type" (Object type), "num" (number), "str" (text).
+## Kinds: "any" (an ability OR a value: every node returns a number, see rules.gd eval_any),
+## "eff" (ability only; no node uses it since 2026-12-03), "tgt" (target), "type" (Object type),
+## "num" (number), "str" (text). All and Any are not here: their inputs depend on Count (args_of).
 const ARGS := {
 	"summon": [["tgt", "ARG_ZONE"], ["str", "ARG_NAME"], ["num", "ARG_POWER"], ["num", "ARG_HP"]],
 	"magicdmg": [["tgt", "ARG_TARGET"], ["num", "ARG_DAMAGE"]],
-	"then": [["eff", "ARG_FIRST"], ["eff", "ARG_THEN"]],
+	"then": [["any", "ARG_FIRST"], ["any", "ARG_THEN"]],
+	"if": [["any", "ARG_CONDITION"], ["any", "ARG_IF_TRUE"], ["any", "ARG_IF_FALSE"]],
+	"and": [["any", "ARG_A"], ["any", "ARG_B"]],
+	"choose": [["any", "ARG_A"], ["any", "ARG_B"]],
+	"capsule": [["str", "ARG_CARD"]],
 	"manual": [["type", "ARG_ALLOWED"]],
 	"auto": [["type", "ARG_ALLOWED"]],
 	"math2": [["num", "ARG_A"], ["num", "ARG_B"]],
-	"round": [["num", "ARG_VALUE"]],
+	"math1": [["num", "ARG_VALUE"]],
 }
 
 ## Input kinds that may be missing: the ability just fails when it runs.  (JS: OPTIONAL)
@@ -114,9 +139,9 @@ const OPTIONAL := ["type", "tgt"]
 ## Node ids that give a target.  (JS: TGT)
 const TARGETS := ["manual", "auto", "tme", "topp", "copyt"]
 ## Node ids that give a value (number or text).  (JS: VAL)
-const VALUES := ["value", "string", "math2", "groupstat", "round"]
+const VALUES := ["value", "string", "math2", "groupstat", "math1"]
 ## Everything that is not an ability.  (JS: EXPR)
-const EXPRESSIONS := ["value", "string", "math2", "groupstat", "round", "manual", "auto", "tme", "topp", "copyt", "objtype"]
+const EXPRESSIONS := ["value", "string", "math2", "groupstat", "math1", "manual", "auto", "tme", "topp", "copyt", "objtype"]
 
 
 ## The inputs of one node on a card. Value and String only take a target in their "stat" / "name" modes.  (JS: argsOf)
@@ -125,19 +150,39 @@ func args_of(g: Dictionary) -> Array:
 		return [["tgt", "ARG_OF"]] if g.p.get("mode") == "stat" else []
 	if g.id == "string":
 		return [["tgt", "ARG_OF"]] if g.p.get("mode") == "name" else []
+	if g.id == "all" or g.id == "any":
+		var out := []
+		for k in input_count(g):
+			out.append(["any", "ARG_ITEM"])
+		return out
 	return ARGS.get(g.id, [])
+
+
+## All / Any: their Count, kept between COUNT_MIN and COUNT_MAX (a file may say anything).
+func input_count(g: Dictionary) -> int:
+	var n: Variant = g.p.get("count", COUNT_MIN)
+	return clampi(int(n) if (n is int or n is float) else COUNT_MIN, COUNT_MIN, COUNT_MAX)
 
 
 ## Does node `id` fit an input slot of kind `want`?  (JS: fits)
 ## A String in a number slot "fits", so the designer can report it as an error instead of skipping it.
+## "any" takes abilities, logic nodes and values; Capsule fits "num" too (it returns the
+## called card's number).
 func fits(want: String, id: String) -> bool:
 	if not DEFS.has(id):
 		return false
 	match want:
-		"eff": return DEFS[id].c == "effect"
+		"eff": return DEFS[id].c == "effect" or DEFS[id].c == "logic"
+		"any": return DEFS[id].c == "effect" or DEFS[id].c == "logic" or id in VALUES
 		"tgt": return id in TARGETS
 		"type": return id == "objtype"
+		"num": return id in VALUES or id == "capsule"
 		_: return id in VALUES
+
+
+## Is this node run like an ability (execute) rather than read like a value (eval_expr)?
+func runs(id: String) -> bool:
+	return category(id) == "effect" or (category(id) == "logic" and id != "capsule")
 
 
 ## Category of a node id ("effect", "target" or "value"), or "" if the id is unknown.
@@ -193,7 +238,10 @@ const ROUND_KEYS := {"up": "ROUND_UP", "down": "ROUND_DOWN", "near": "ROUND_NEAR
 const GROUP_KEYS := {"enemy": "GROUP_ENEMY", "mine": "GROUP_MINE", "all": "GROUP_ALL"}
 const AGG_KEYS := {"max": "AGG_MAX", "min": "AGG_MIN", "sum": "AGG_SUM", "avg": "AGG_AVG"}
 ## Math symbols are the same in every language, so they stay here.
-const OPS := {"add": "+", "sub": "−", "mul": "×", "div": "÷", "mod": "mod", "pow": "^", "log": "log", "min": "min", "max": "max"}
+const OPS := {"add": "+", "sub": "−", "mul": "×", "div": "÷", "mod": "mod", "pow": "^", "log": "log", "min": "min", "max": "max",
+	"gt": ">", "lt": "<", "eq": "=", "step": "step"}
+## Math1 (one input). Not / 1 − x are symbols; the rounding modes are words (ROUND_KEYS).
+const OPS1 := {"not": "not", "oneminus": "1 − x"}
 
 
 ## A number as text the way JS prints it: 3.0 -> "3", 2.5 -> "2.5".
@@ -217,6 +265,13 @@ func stat_name(stat) -> String:
 ## Translated rounding mode for logs: "up", "down", "to nearest".
 func round_text(mode) -> String:
 	return _text(ROUND_KEYS, mode)
+
+
+## Math1's operation for chips and logs: "not", "1 − x", "round up"...
+func op1_text(op) -> String:
+	if OPS1.has(op):
+		return OPS1[op]
+	return tr("MATH1_ROUND").format({"mode": round_text(op)}) if ROUND_KEYS.has(op) else "?"
 
 
 ## "enemy creature", "my empty zone", ...  (JS: tlbl)
@@ -256,5 +311,6 @@ func label(g: Dictionary) -> String:
 		"string": return tr("LBL_STRING").format({"v": string_label(g.p)})
 		"math2": return tr("LBL_MATH").format({"v": OPS.get(g.p.get("op"), "?")})
 		"groupstat": return tr("LBL_GROUPSTAT").format({"v": group_label(g.p)})
-		"round": return tr("LBL_ROUND").format({"v": round_text(g.p.get("mode"))})
+		"math1": return tr("LBL_MATH").format({"v": op1_text(g.p.get("op"))})
+		"all", "any": return tr("LBL_COUNTED").format({"node": name_of(g.id), "n": input_count(g)})
 	return name_of(g.id)

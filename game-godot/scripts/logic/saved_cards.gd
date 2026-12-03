@@ -9,18 +9,32 @@ extends RefCounted
 ## (JS: localStorage key 'glyphcast.savedCards')
 ##
 ## The file uses the same format as Export, so a saved_cards.json can be imported elsewhere:
-##   {"format": "glyphcast-cards", "version": 1, "cards": [{"name": ..., "glyphs": [{"id", "p"}, ...]}]}
+##   {"format": "glyphcast-cards", "version": 2, "cards": [{"name": ..., "glyphs": [{"id", "p"}, ...]}]}
+## Version 2 (2026-12-03): one top node per card, logic nodes, capsules. Version 1 files still
+## load; their cards with several top-level abilities just show as ILLEGAL until rebuilt.
+##
+## Pool rules (2026-12-03, see CardPools): a card can't be saved or imported under a premade
+## card's name, nor when it would capsule itself (a loop). Export adds the player cards a
+## card capsules, so the file works on its own.
 ##
 ## Only static functions and one static var: no instance is ever made, you call
 ## SavedCards.load_all() etc. It changes no game state; the UI (SavedPanel) decides what
 ## to do with the cards.
 
 const FORMAT := "glyphcast-cards"
-const VERSION := 1
+const VERSION := 2
 
 ## Where the saved cards are kept. A static var (not a const) so the tests can point it
 ## at a scratch file and leave your real saved cards alone.
 static var path := "user://saved_cards.json"
+
+## The saved list as last read or written, so capsule lookups (CardPools.find runs on every
+## designer redraw and every capsule call) don't read the file each time. Dropped whenever
+## the file is written, `path` changes, or forget_cache() is called.
+## (Not named reload(): every script already has a reload() method, which would reload
+## this script and reset its static vars, `path` included.)
+static var _cache: Variant = null
+static var _cache_path := ""
 
 
 # ---------- the saved list ----------
@@ -29,6 +43,23 @@ static var path := "user://saved_cards.json"
 ## that no longer exist are kept (the list shows them as ILLEGAL), unlike an import, which
 ## skips them.  (JS: loadSaved)
 static func load_all() -> Array:
+	return cached().duplicate(true)
+
+
+## The saved list, shared (not a copy): only read it.
+static func cached() -> Array:
+	if _cache == null or _cache_path != path:
+		_cache = _read()
+		_cache_path = path
+	return _cache
+
+
+## Forget the cached list (the file was changed by someone else, e.g. a test).
+static func forget_cache() -> void:
+	_cache = null
+
+
+static func _read() -> Array:
 	if not FileAccess.file_exists(path):
 		return []
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -44,6 +75,7 @@ static func load_all() -> Array:
 
 ## Write the whole list. false = the file couldn't be written.  (JS: storeSaved)
 static func store(cards: Array) -> bool:
+	_cache = null
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return false
@@ -53,10 +85,24 @@ static func store(cards: Array) -> bool:
 
 ## Save a card under its name; a saved card with the same name is replaced (and the new
 ## one goes to the end, like the web version).  (JS: #saveCard)
+## Refused (false) when check_save() finds a problem.
 static func save(card_name: String, glyphs: Array) -> bool:
+	if check_save(card_name, glyphs) != "":
+		return false
 	var cards := load_all().filter(func(c): return c.name != card_name)
 	cards.append({"name": card_name, "glyphs": Glyphs.clone(glyphs)})
 	return store(cards)
+
+
+## Why a card can't be saved under this name (a translation key), or "" if it can:
+## SAVE_ERR_PREMADE_NAME (a premade card has that name), SAVE_ERR_LOOP (it would capsule itself).
+static func check_save(card_name: String, glyphs: Array, player_cards: Variant = null) -> String:
+	if CardPools.is_premade_name(card_name):
+		return "SAVE_ERR_PREMADE_NAME"
+	var others: Array = (player_cards if player_cards != null else cached()).filter(func(c): return c.name != card_name)
+	if CardPools.reaches_self(card_name, glyphs, others):
+		return "SAVE_ERR_LOOP"
+	return ""
 
 
 ## Delete the saved card at index i (as shown in the list).
@@ -69,23 +115,48 @@ static func remove_at(i: int) -> bool:
 
 
 ## Import a card file's text: its cards are saved, replacing saved cards with the same name.
-## Returns {added, skipped, error} (error = a translation key, "" if none). Nothing is
-## saved when there is an error or no valid card.  (JS: importCards)
+## Returns {added, skipped, error, refused} (error = a translation key, "" if none).
+## refused = [{name, reason}]: cards skipped by the pool rules (reason = check_save's key):
+## a premade card's name, or a loop (checked with the file's cards already in place, so cards
+## of the same file may capsule each other). Nothing is saved when there is an error or no
+## card is left.  (JS: importCards)
 static func import_text(text: String) -> Dictionary:
 	var r := parse(text)
-	var result := {"added": 0, "skipped": r.skipped, "error": r.error}
+	var result := {"added": 0, "skipped": r.skipped, "error": r.error, "refused": []}
 	if r.error or r.cards.is_empty():
 		return result
-	var names := {}
+	var incoming := []
 	for c in r.cards:
+		if CardPools.is_premade_name(c.name):
+			result.refused.append({"name": c.name, "reason": "SAVE_ERR_PREMADE_NAME"})
+		else:
+			incoming.append(c)
+	var names := {}
+	for c in incoming:
 		names[c.name] = true
 	var cards := load_all().filter(func(c): return not names.has(c.name))
-	cards.append_array(r.cards)
+	var merged := cards + incoming
+	# A card that loops is dropped. Dropping it can't create a loop elsewhere.
+	var looping := {}
+	for c in incoming:
+		if CardPools.reaches_self(c.name, c.glyphs, merged):
+			looping[c.name] = true
+			result.refused.append({"name": c.name, "reason": "SAVE_ERR_LOOP"})
+	incoming = incoming.filter(func(c): return not looping.has(c.name))
+	result.skipped += result.refused.size()
+	if incoming.is_empty():
+		return result
+	cards.append_array(incoming)
 	if not store(cards):
 		result.error = "IMPORT_ERR_WRITE"
 		return result
-	result.added = r.cards.size()
+	result.added = incoming.size()
 	return result
+
+
+## The cards plus every player card they capsule (recursively), for Export.
+static func with_dependencies(cards: Array) -> Array:
+	return cards + CardPools.dependencies(cards)
 
 
 # ---------- the file format ----------

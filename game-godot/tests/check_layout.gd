@@ -138,6 +138,11 @@ func _legal_target() -> Node3D:
 	return null
 
 
+## Frame fields of a spell with HP 1 (every spell has HP since 2026-12-03).
+func _spell_hp() -> Dictionary:
+	return {"frame": "spell", "hp": [root.get_node("Glyphs").make("value", {"mode": "num", "num": 1})]}
+
+
 func _play_bolt() -> void:
 	# Only the bolt in the spell zone (a random sample card there could ask for targets too).
 	for c in game.queue.duplicate():
@@ -145,7 +150,7 @@ func _play_bolt() -> void:
 	await _settle()
 	var glyphs_mod = root.get_node("Glyphs")
 	var card = game.mk("Test bolt", [glyphs_mod.make("magicdmg"), glyphs_mod.make("manual"),
-			glyphs_mod.make("value", {"mode": "num", "num": 1})])
+			glyphs_mod.make("value", {"mode": "num", "num": 1})], "", _spell_hp())
 	main._do("add_to_hand", card)
 	await _settle()
 	main._do("to_queue", card)
@@ -162,6 +167,8 @@ func _run() -> void:
 	root.add_child(main)
 	game = root.get_node("Game")
 	game.speed = 5
+	# Unit cards ask for a zone when played: keep the random draws below to spells.
+	game.deck = game.deck.filter(func(c): return c.get("frame") != "unit")
 	await _wait(0.2)
 	b3d = main._board3d
 
@@ -351,7 +358,7 @@ func _run() -> void:
 	await _settle()
 	var gm = root.get_node("Glyphs")
 	var md := func(n: float): return [gm.make("magicdmg"), gm.make("topp"), gm.make("value", {"mode": "num", "num": n})]
-	var choose_card = game.mk("Test choose", [gm.make("choose")] + md.call(1) + md.call(5))
+	var choose_card = game.mk("Test choose", [gm.make("choose")] + md.call(1) + md.call(5), "", _spell_hp())
 	main._do("add_to_hand", choose_card)
 	await _settle()
 	main._do("to_queue", choose_card)
@@ -377,6 +384,111 @@ func _run() -> void:
 			palette_ids.append(e.glyph_id)
 	ok(["if", "and", "all", "any", "choose", "capsule", "math1"].all(func(id): return id in palette_ids), "new nodes in the palette")
 	ok(not "round" in palette_ids, "Round is gone (Math1)")
+
+	# ---------- card frames (2026-12-03) ----------
+	main._show_other(false)
+	for c in game.queue.duplicate():
+		main._do("queue_to_hand", c)
+	await _settle()
+	if not main.get_node("%SpellZone").is_visible_in_tree():
+		main.get_node("%LeftPanel").flip()
+		await _wait(0.4)
+	var val := func(n: float): return gm.make("value", {"mode": "num", "num": n})
+	var bolt = game.mk("Frame bolt", md.call(4), "", {"frame": "spell", "hp": [val.call(2)]})
+	var snap = game.mk("Frame snap", [gm.make("magicdmg"), gm.make("manual"), gm.make("objtype", {"side": "any", "kind": "spell"}), val.call(3)], "", _spell_hp())
+	for c in [bolt, snap]:
+		main._do("add_to_hand", c)
+		main._do("to_queue", c)
+	await _settle()
+	ok(game.queue.size() == 2 and bolt.max_hp == 2.0, "spells on the spell zone have HP (%s)" % str(bolt.get("max_hp")))
+	opp_hp = game.players.opp.hp
+	await _click_at(_action_at(0))  # Play
+	for i in 60:
+		await _wait(0.03)
+		if main._request != null: break
+	var bolt_key := "spell:%d" % bolt.card_id
+	ok(main._request != null and main._request.allows(bolt_key), "a spell on the spell zone can be picked")
+	var bolt_view = null
+	for v in main.get_node("%SpellList").get_children():
+		if v.has_method("show_card") and v.card.card_id == bolt.card_id:
+			bolt_view = v
+	ok(bolt_view != null and bolt_view.self_modulate != Color.WHITE, "it is marked in the spell list")
+	if bolt_view:
+		await _click(bolt_view)
+	await _settle()
+	ok(game.players.opp.hp == opp_hp and game.gy.any(func(c): return c.name == "Frame bolt") and game.queue.is_empty(),
+			"clicking it countered it (opponent untouched)")
+
+	# A unit card: pick a free zone of my front row with a click, then Play summons there
+	var wolf = game.mk("Frame wolf", [], "", {"frame": "unit", "power": [val.call(2)], "hp": [val.call(3)],
+		"types": ["Canis lupus"], "triggers": [], "activate": [], "passive": []})
+	main._do("add_to_hand", wolf)
+	main._do("to_queue", wolf)
+	for i in 60:
+		await _wait(0.03)
+		if main._request != null: break
+	var zone_keys: Array = main._request.keys if main._request else []
+	ok(not zone_keys.is_empty() and zone_keys.all(func(k): return k.begins_with("zone:2:")), "a unit card asks for a zone of my front row %s" % str(zone_keys))
+	var col := int(zone_keys[0].split(":")[2]) if zone_keys else 0
+	await _click_at(_piece_at(b3d.tile(2, col)))
+	await _settle()
+	ok(game.queue.size() == 1 and wolf.get("target_zone") == [2, col], "the click picked the zone; the card is on the spell zone")
+	await _click_at(_action_at(0))  # Play
+	await _settle()
+	var wolf_piece = null
+	for p in b3d.zone(2, col).pieces():
+		if p.data.name == "Frame wolf":
+			wolf_piece = p
+	ok(wolf_piece != null, "Play summoned the wolf on that zone")
+	# Damage it, then hover it: the Inspector shows species and damage by source
+	var zap = game.mk("Frame zap", [gm.make("magicdmg"), gm.make("manual"), val.call(1)], "", _spell_hp())
+	main._do("add_to_hand", zap)
+	main._do("to_queue", zap)
+	await _settle()
+	await _click_at(_action_at(0))
+	for i in 60:
+		await _wait(0.03)
+		if main._request != null: break
+	if wolf_piece:
+		await _click_at(_piece_at(wolf_piece.visible_body()))
+	await _settle()
+	for p in b3d.zone(2, col).pieces():
+		if p.data.name == "Frame wolf":
+			await _move(_piece_at(p.visible_body()) + Vector2(3, 0), _piece_at(p.visible_body()))
+	await _wait(0.1)
+	var lines: Array = main.get_node("%InspectLines").get_children().map(func(l): return l.text)
+	ok(main.get_node("%InspectType").text.contains("Canis lupus"), "Inspector: species (%s)" % main.get_node("%InspectType").text)
+	ok(lines.any(func(t): return t.contains("Frame zap 1")), "Inspector: damage by source %s" % str(lines))
+
+	# Designer: frame dropdown, unit sections, species search
+	var d = main._designer
+	var frame_select = main.get_node("%FrameSelect")
+	ok(not frame_select.disabled and frame_select.item_count == 2, "frame dropdown: Spell and Unit")
+	frame_select.select(1)
+	frame_select.item_selected.emit(1)
+	await process_frame
+	ok(d.frame() == "unit" and d._editors.size() == 2, "Unit frame: Power and HP graphs")
+	ok(not main.get_node("%AddHandButton").disabled, "a new unit card (1/1) is legal")
+	d._species_edit.text = "wofl"
+	d._species_edit.text_changed.emit("wofl")
+	ok(d.species_suggestions().any(func(t): return t.begins_with("Canis lupus")), "species search finds the wolf for 'wofl' %s" % str(d.species_suggestions()))
+	d.add_type("Canis lupus")
+	await process_frame
+	await process_frame
+	ok(d.card().types == ["Canis lupus"], "species added as a chip")
+	d.add_ability("triggers")
+	await process_frame
+	ok(d._editors.size() == 5, "a trigger adds HP, condition and effect graphs")
+	ok(main.get_node("%AddHandButton").disabled, "a trigger without an effect is illegal")
+	d.add_node("magicdmg")  # the active graph: the trigger's effect
+	d.add_node("topp")
+	d.add_node("value")
+	ok(not main.get_node("%AddHandButton").disabled and d.card().triggers[0].effect.size() == 3, "palette nodes go to the active graph")
+	frame_select.select(0)
+	frame_select.item_selected.emit(0)
+	d.clear()
+	await process_frame
+	ok(d.frame() == "spell" and d._editors.size() == 2, "back to Spell: HP and Effect graphs")
 
 	# theme fallback: bad path -> placeholder; real scene -> model
 	var BT = load("res://scripts/board3d/board_theme.gd")

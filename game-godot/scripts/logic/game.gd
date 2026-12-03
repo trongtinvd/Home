@@ -28,13 +28,20 @@ const QUEUE_MAX := 8
 # ---------- state (JS: the S object) ----------
 var board := Board.new(ROWS, COLS)    ## the zones and everything on them (scripts/logic/board/)
 var players := {"me": Player.new("me", START_HP), "opp": Player.new("opp", START_HP)}
-var hand: Array = []                  ## cards in hand: {card_id, name, glyphs}
-var queue: Array = []                 ## spell zone; resolves last in, first out (pop_back)
-var gy: Array = []                    ## graveyard
+var hand: Array = []                  ## cards in hand: {card_id, name, glyphs, frame fields (CardFrames)}
+## Spell zone; resolves last in, first out (pop_back). Each card here also carries
+## (enter_spell_zone): max_hp, damage (its ledger), from ("card"), caster_side ("me") and,
+## for a unit card, target_zone [row, col]. Magic damage can hit them ("spell:<card_id>").
+var queue: Array = []
+## Graveyard: resolved and countered cards, and dead units as records {kind: "unit", ...}.
+var gy: Array = []
 var deck: Array = []                  ## draw pile; the top card is the LAST element
 var busy := false                     ## true while a Play is resolving (waiting for a target pick)
 var over := false                     ## true when a player hit 0 HP
 var play_no := 0
+## Units made from each unit card this game, dead ones included: card name -> count.
+## The second Cultist is "Cultist #2" (Rules.make_unit). Reset with the board.
+var unit_counts := {}
 var speed := 350                      ## ms per "wait" step; the UI's event player uses it (JS: speed)
 ## Tests (phase 12) switch this on: no events go to the UI at all, so the screen keeps
 ## showing your game while the tests play on their own board.
@@ -64,11 +71,19 @@ func next_card_id() -> int:
 ## Card factory: a fresh card with its own card_id and a copy of the glyphs.  (JS: mk)
 ## pool = "premade" for a copy of a premade card: while it runs, its capsules may only call
 ## premade cards (see CardPools).
-func mk(card_name: String, glyphs: Array, pool := "") -> Dictionary:
+## frame = the card's frame fields (CardFrames: frame, hp, power, types, abilities), copied.
+## A card made without them is a spell with no HP: illegal (version 2 cards).
+func mk(card_name: String, glyphs: Array, pool := "", frame: Dictionary = {}) -> Dictionary:
 	var c := {"card_id": next_card_id(), "name": card_name, "glyphs": Glyphs.clone(glyphs)}
+	c.merge(CardFrames.fields(frame))
 	if pool != "":
 		c.pool = pool
 	return c
+
+
+## A copy of a whole card (from a pool, the designer...) as a new card in play.
+func mk_card(c: Dictionary, pool := "") -> Dictionary:
+	return mk(c.name, c.get("glyphs", []), pool, c)
 
 
 ## Names of every card in hand, spell zone, deck and graveyard (for default names).
@@ -107,7 +122,8 @@ func snapshot() -> Dictionary:
 		"zones": board.zones().map(func(z: Zone): return z.snapshot()),  # row by row
 		"players": {"me": players.me.snapshot(), "opp": players.opp.snapshot()},
 		# Cards are never edited after they are made, so copying the lists is enough.
-		"hand": hand.duplicate(), "queue": queue.duplicate(),
+		# The spell zone's cards change while waiting (their damage ledger): copy them whole.
+		"hand": hand.duplicate(), "queue": queue.duplicate(true),
 		"gy": gy.duplicate(), "deck": deck.duplicate(),
 		"busy": busy, "over": over,
 	}
@@ -165,6 +181,7 @@ func reset_board() -> void:
 	over = false
 	busy = false
 	play_no = 0
+	unit_counts = {}
 	board.place(Unit.new("Goblin", 3, 6), 1, 0)
 	board.place(Unit.new("Training Dummy", 0, 12), 1, 2)
 	board.place(Unit.new("Cultist", 2, 6), 1, 3)
@@ -203,31 +220,54 @@ func _i(id: String, p: Dictionary = {}) -> Dictionary:
 	return Glyphs.make(id, p)
 
 
-## The premade card pool: [[name, glyphs], ...] (CardPools.premade() reads it). A function
-## instead of a const because make() runs code.  (JS: SAMPLES)
+## The premade card pool: [[name, glyphs, frame fields], ...] (CardPools.premade() reads
+## it). A function instead of a const because make() runs code.  (JS: SAMPLES)
 ## Every card has one top node (2026-12-03): Twin Sprites bundles its two Summons with And.
+## Every spell has HP (2026-12-03, the counter mechanic): _hp(n). Unit cards: _unit().
 func samples() -> Array:
 	return [
-		["Fire Bolt", [_i("magicdmg"), _i("manual"), _v(4)]],
-		["Wild Spark", [_i("magicdmg"), _i("auto"), _v(2)]],
-		["Executioner", [_i("magicdmg"), _i("manual"), _i("value", {"mode": "stat", "stat": "hp"}), _i("copyt")]],
-		["Swarm Breaker", [_i("magicdmg"), _i("auto"), _i("value", {"mode": "enemy"})]],
-		["Grave Fury", [_i("magicdmg"), _i("manual"), _i("math2", {"op": "add"}), _i("value", {"mode": "gy"}), _v(1)]],
-		["Life Tax", [_i("magicdmg"), _i("manual"), _i("math2", {"op": "div"}), _i("value", {"mode": "stat", "stat": "hp"}), _i("topp"), _v(10)]],
-		["Call Wolf", [_i("summon"), _i("manual"), _t("mine", "empty"), _i("string", {"mode": "text", "text": "Wolf"}), _v(2), _v(3)]],
-		["Stone Golem", [_i("summon")] + _zone() + [_i("string", {"mode": "text", "text": "Golem"}), _i("math2", {"op": "mul"}), _v(2), _v(3), _v(8)]],
+		["Fire Bolt", [_i("magicdmg"), _i("manual"), _v(4)], _hp(1)],
+		["Wild Spark", [_i("magicdmg"), _i("auto"), _v(2)], _hp(1)],
+		["Executioner", [_i("magicdmg"), _i("manual"), _i("value", {"mode": "stat", "stat": "hp"}), _i("copyt")], _hp(2)],
+		["Swarm Breaker", [_i("magicdmg"), _i("auto"), _i("value", {"mode": "enemy"})], _hp(1)],
+		["Grave Fury", [_i("magicdmg"), _i("manual"), _i("math2", {"op": "add"}), _i("value", {"mode": "gy"}), _v(1)], _hp(1)],
+		["Life Tax", [_i("magicdmg"), _i("manual"), _i("math2", {"op": "div"}), _i("value", {"mode": "stat", "stat": "hp"}), _i("topp"), _v(10)], _hp(1)],
+		["Call Wolf", [_i("summon"), _i("manual"), _t("mine", "empty"), _i("string", {"mode": "text", "text": "Wolf"}), _v(2), _v(3)], _hp(1)],
+		["Stone Golem", [_i("summon")] + _zone() + [_i("string", {"mode": "text", "text": "Golem"}), _i("math2", {"op": "mul"}), _v(2), _v(3), _v(8)], _hp(2)],
 		["Doppelganger", [_i("summon"), _i("manual"), _t("mine", "empty"), _i("string", {"mode": "name"}), _i("manual"), _t("any", "unit"),
-			_i("value", {"mode": "stat", "stat": "power"}), _i("copyt"), _i("value", {"mode": "stat", "stat": "hp"}), _i("copyt")]],
-		["Backstab", [_i("magicdmg"), _i("topp"), _i("groupstat", {"group": "enemy", "agg": "max", "stat": "power"})]],
+			_i("value", {"mode": "stat", "stat": "power"}), _i("copyt"), _i("value", {"mode": "stat", "stat": "hp"}), _i("copyt")], _hp(2)],
+		["Backstab", [_i("magicdmg"), _i("topp"), _i("groupstat", {"group": "enemy", "agg": "max", "stat": "power"})], _hp(1)],
 		["Twin Sprites", [_i("and"), _i("summon")] + _zone() + [_i("string", {"mode": "text", "text": "Sprite"}), _v(1), _v(1), _i("summon")] + _zone()
-			+ [_i("string", {"mode": "text", "text": "Sprite"}), _v(1), _v(1)]],
+			+ [_i("string", {"mode": "text", "text": "Sprite"}), _v(1), _v(1)], _hp(2)],
 		# Logic nodes and capsules (2026-12-03)
-		["Double Fire Bolt", [_i("and"), _i("capsule"), _s("Fire Bolt"), _i("capsule"), _s("Fire Bolt")]],
+		["Double Fire Bolt", [_i("and"), _i("capsule"), _s("Fire Bolt"), _i("capsule"), _s("Fire Bolt")], _hp(2)],
 		["Finisher", [_i("if"), _i("math2", {"op": "lt"}), _i("value", {"mode": "stat", "stat": "hp"}), _i("topp"), _v(20),
-			_i("magicdmg"), _i("topp"), _v(10), _i("magicdmg"), _i("topp"), _v(2)]],
+			_i("magicdmg"), _i("topp"), _v(10), _i("magicdmg"), _i("topp"), _v(2)], _hp(3)],
 		["Fork", [_i("choose"), _i("magicdmg"), _i("topp"), _v(5),
-			_i("summon"), _i("manual"), _t("mine", "empty"), _s("Wolf"), _v(2), _v(3)]],
+			_i("summon"), _i("manual"), _t("mine", "empty"), _s("Wolf"), _v(2), _v(3)], _hp(2)],
+		# Card frames (2026-12-03): unit cards, spells that summon them, the counter mechanic
+		["Grey Wolf", [], _unit(2, 3, ["Canis lupus"])],
+		["Cultist", [], _unit(2, 6, ["Homo sapiens"],
+			[{"when": "summoned", "scope": "self", "hp": [_v(1)], "condition": [], "effect": [_i("magicdmg"), _i("topp"), _v(1)]}])],
+		["Barn Owl", [], _unit(1, 2, ["Tyto alba"], [],
+			[{"name": "Swoop", "hp": [_v(1)], "condition": [], "effect": [_i("magicdmg"), _i("manual"), _t("enemy", "creature"), _v(1)]}])],
+		["Call the Pack", [_i("and"), _i("summonunit"), _s("Grey Wolf"), _i("auto"), _t("mine", "empty"),
+			_i("summonunit"), _s("Grey Wolf"), _i("auto"), _t("mine", "empty")], _hp(2)],
+		["Spell Snap", [_i("magicdmg"), _i("manual"), _t("any", "spell"), _v(3)], _hp(1)],
+		["Mend", [_i("removedmg"), _i("manual"), _t("mine", "creature"), _v(3)], _hp(1)],
+		["Second Wind", [_i("gainlife"), _i("tme"), _v(5)], _hp(1)],
+		["Beast Bane", [_i("if"), _i("istype"), _i("manual"), _t("enemy", "creature"), _s("Mammalia"),
+			_i("magicdmg"), _i("copyt"), _v(5), _i("magicdmg"), _i("copyt"), _v(1)], _hp(1)],
 	]
+
+
+func _hp(n: float) -> Dictionary:
+	return {"frame": CardFrames.SPELL, "hp": [_v(n)]}
+
+
+func _unit(power: float, hp: float, types: Array, triggers := [], activate := [], passive := []) -> Dictionary:
+	return {"frame": CardFrames.UNIT, "power": [_v(power)], "hp": [_v(hp)], "types": types,
+		"triggers": triggers, "activate": activate, "passive": passive}
 
 
 func _s(text: String) -> Dictionary:
@@ -238,7 +278,7 @@ func _s(text: String) -> Dictionary:
 func reset_deck() -> void:
 	deck = []
 	for c in CardPools.premade():
-		deck.append(mk(c.name, c.glyphs, "premade"))
+		deck.append(mk_card(c, "premade"))
 	deck.shuffle()  # built-in Fisher-Yates, same as the JS shuffle()
 	state()
 
@@ -273,6 +313,9 @@ func _index_of(cards: Array, card: Dictionary) -> int:
 
 
 ## Hand -> top of the spell zone.  (JS: toQueue in designer.js)
+## A unit card first asks for a free zone of my front row, where its unit will appear: the
+## same pick as a target (Game.choosing), so this is a coroutine and Game is busy meanwhile.
+## Skipped, or no free zone: the card stays in the hand.
 func to_queue(card: Dictionary) -> bool:
 	if busy:
 		return false
@@ -282,9 +325,47 @@ func to_queue(card: Dictionary) -> bool:
 	if queue.size() >= QUEUE_MAX:
 		game_log("LOG_SPELL_ZONE_FULL", "dim", {"max": QUEUE_MAX})
 		return false
+	var c: Dictionary = hand[i]
+	if CardFrames.is_unit(c):
+		var free := rules.front_row_free("me")
+		if not board.zones().any(free):
+			game_log("LOG_NO_FRONT_ZONE", "dim", {"card": c.name})
+			return false
+		busy = true
+		state()
+		var z: Variant = await rules.choose_target(c.name, {"side": "mine", "kind": "empty"}, false, free)
+		busy = false
+		if rules.aborting:
+			return false
+		if z == null:
+			game_log("LOG_PLAY_CANCELLED", "dim", {"card": c.name})
+			state()
+			return false
+		c["target_zone"] = [z.row, z.col]
+		i = _index_of(hand, c)
 	queue.push_back(hand.pop_at(i))
+	enter_spell_zone(c)
 	state()
 	return true
+
+
+## A card arrives on the spell zone: its HP is worked out now (CardFrames: a spell's hp
+## graph; a unit card's spell HP is its unit's hp graph) and its damage ledger starts empty.
+## Already there (has max_hp): nothing changes.
+func enter_spell_zone(c: Dictionary) -> void:
+	if c.has("max_hp"):
+		return
+	c["from"] = c.get("from", "card")
+	c["caster_side"] = c.get("caster_side", "me")
+	c["damage"] = []
+	c["max_hp"] = floorf(rules.stat_now(c.get("hp", []), c.name, c.get("pool", "")))
+
+
+## The spell-zone fields come off a card that goes back to the hand.
+func _leave_entry(c: Dictionary) -> Dictionary:
+	for k in ["max_hp", "damage", "from", "caster_side", "target_zone"]:
+		c.erase(k)
+	return c
 
 
 ## Spell zone -> hand (the ✕ on a queued card).  (JS: the x callback in render.js)
@@ -295,7 +376,7 @@ func queue_to_hand(card: Dictionary) -> bool:
 	var i := _index_of(queue, card)
 	if i < 0:
 		return false
-	hand.push_back(queue.pop_at(i))
+	hand.push_back(_leave_entry(queue.pop_at(i)))
 	state()
 	return true
 
@@ -327,12 +408,17 @@ func take_from_deck(card: Dictionary) -> bool:
 	return true
 
 
-## Whole graveyard back to the hand, oldest first, until the hand is full.  (JS: #gyBack)
+## Every card of the graveyard back to the hand, oldest first, until the hand is full.
+## Dead units stay: they are records, not cards.  (JS: #gyBack)
 func gy_to_hand() -> void:
 	if busy:
 		return
-	while not gy.is_empty() and hand.size() < HAND_MAX:
-		hand.push_back(gy.pop_front())
+	var i := 0
+	while i < gy.size() and hand.size() < HAND_MAX:
+		if gy[i].get("kind") == "unit":
+			i += 1
+		else:
+			hand.push_back(_leave_entry(gy.pop_at(i)))
 	state()
 
 
@@ -350,7 +436,7 @@ func shuffle_deck() -> void:
 func add_to_hand(card: Dictionary) -> bool:
 	if busy:
 		return false
-	var errors := CardCheck.errors(card.glyphs, card.name, card.get("pool", ""))
+	var errors := CardFrames.errors(card, card.get("pool", ""))
 	if errors:
 		game_log("LOG_ILLEGAL_CARD", "hit", {"error": errors[0]})
 		return false
@@ -367,7 +453,7 @@ func add_to_hand(card: Dictionary) -> bool:
 func add_to_deck(card: Dictionary) -> bool:
 	if busy:
 		return false
-	var errors := CardCheck.errors(card.glyphs, card.name, card.get("pool", ""))
+	var errors := CardFrames.errors(card, card.get("pool", ""))
 	if errors:
 		game_log("LOG_ILLEGAL_NAMED", "hit", {"card": card.name, "error": errors[0]})
 		return false
@@ -399,7 +485,7 @@ var test_log_keys: Array[String] = []
 ## Not called "log": that name is GDScript's built-in natural logarithm.
 func game_log(message: String, kind: String = "", args: Dictionary = {}) -> void:
 	var text := tr(message).format(args) if args else tr(message)
-	if rules.aborting:
+	if rules.aborting or rules.quiet:
 		return
 	if log_mute:
 		test_log.append(text)

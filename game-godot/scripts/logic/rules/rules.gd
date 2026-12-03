@@ -19,6 +19,18 @@ extends RefCounted
 ## Capsules run another card (looked up by name in CardPools) like a function call, with
 ## its own Copy-target scope. A call stack (_stack) refuses loops at run time; limits from
 ## settings.ini cap the depth and the number of calls per Play.
+##
+## Card frames (2026-12-03, see CardFrames):
+##   - Every spell has HP while it waits on the spell zone (Game.to_queue works it out).
+##     A spell that resolves later (lower in the zone) can be hit by Magic damage aimed at
+##     it ("spell:<card_id>"); at 0 HP it is COUNTERED: taken off the zone without
+##     resolving (a card goes to the graveyard, an ability's spell just disappears).
+##   - A unit card is a spell that summons its unit, on the zone picked when it was played
+##     (a free zone of my front row). Summon unit(card name, zone) does the same from a node.
+##   - Damage on units and spells goes into a ledger, one entry per hit, with its source
+##     (the spell-zone entry that was resolving). No healing: Remove damage takes entries
+##     off, Gain life gives players HP.
+##   - Dead units go to the graveyard too (as a record, not a card).
 
 var game: Node
 var targets: Targets
@@ -33,6 +45,13 @@ var _stack: Array[String] = []
 var _calls := 0
 ## True while a premade card (or a card it capsules) runs: it may only capsule premade cards.
 var _premade_only := false
+## The spell-zone entry (card) that is resolving: the source written into damage ledgers.
+var _source: Dictionary = {}
+## True while an HP / Power / condition graph is evaluated (eval_stat_graph): nothing asks the
+## player (Target picks at random, Choose gives 0) and no log lines are written.
+var _no_prompts := false
+## Set by eval_stat_graph: Game.game_log stays silent meanwhile.
+var quiet := false
 
 
 func _init(g: Node) -> void:
@@ -50,29 +69,41 @@ func play_all() -> void:
 	game.play_no += 1
 	game.game_log("LOG_PLAY_HEADER", "sys", {"n": game.play_no})
 	_calls = 0
+	for c in game.queue:  # cards put there without Game.to_queue (tests) get their HP now
+		game.enter_spell_zone(c)
 	game.state()
 	while not game.queue.is_empty() and not game.over:
 		var card: Dictionary = game.queue.pop_back()
+		_source = card
 		game.state()
 		game.emit_event({"type": "stack", "card": card, "message": "STACK_RESOLVING"})
 		game.game_log("LOG_RESOLVING", "sys", {"card": card.name})
-		var bad := CardCheck.errors(card.glyphs, card.name)
+		var bad := CardFrames.errors(card)
 		if bad:
 			game.game_log("LOG_FIZZLE_ILLEGAL", "hit", {"card": card.name, "error": bad[0]})
+		elif CardFrames.is_unit(card):
+			await resolve_unit_card(card)
 		else:
 			await run_glyphs(card.glyphs, card.name, card.get("pool", ""))
-			if aborting:  # the board was reset during a pick: this card goes to the graveyard
-				game.gy.push_back(card)
-				game.busy = false
-				return
 			_chip(-1)
-		game.gy.push_back(card)
+		_source = {}
+		_leave_spell_zone(card)
+		if aborting:  # the board was reset during a pick: stop here
+			game.busy = false
+			return
 		game.state()
 		_wait(1.0)
 	game.busy = false
 	if not game.over:
 		game.emit_event({"type": "stack", "card": {}, "message": "STACK_EMPTY"})
 	game.state()
+
+
+## A spell leaves the spell zone (resolved or countered): a card goes to the graveyard, a
+## spell cast by a unit's ability (from = "ability", phase 2) just disappears.
+func _leave_spell_zone(card: Dictionary) -> void:
+	if card.get("from", "card") == "card":
+		game.gy.push_back(card)
 
 
 ## Run a card: its one top node. Returns what that node returned.  (JS: runGlyphs)
@@ -89,6 +120,39 @@ func run_glyphs(list: Array, card_name := "", pool := "") -> float:
 	var r := await eval_any(trees[0])
 	_stack = []
 	return r
+
+
+## Work out an HP / Power / condition graph (CardFrames "value" graphs) to a number. Nothing
+## asks the player, nothing is logged, and the play in progress (if any) is left as it was.
+## A coroutine like everything here, but it never waits: stat_now() gives the number to
+## callers that are not coroutines.
+func eval_stat_graph(list: Array, card_name := "", pool := "") -> float:
+	if list.is_empty():
+		return 0.0
+	var keep := [_last_target, _stack, _premade_only, _no_prompts, quiet]
+	_last_target = null
+	_stack = [card_name, card_name]  # 2 levels: no chips light up for these nodes
+	_premade_only = pool == "premade"
+	_no_prompts = true
+	quiet = true
+	var trees := parse_card(list)
+	var r := 0.0
+	if not trees.is_empty():
+		r = await eval_any(trees[0])
+	_last_target = keep[0]
+	_stack = keep[1]
+	_premade_only = keep[2]
+	_no_prompts = keep[3]
+	quiet = keep[4]
+	return r
+
+
+## eval_stat_graph for callers that are not coroutines (Game.to_queue, make_unit). Called by
+## name, because GDScript insists on `await` for a direct call; it never waits, so the number
+## is there at once.
+func stat_now(list: Array, card_name := "", pool := "") -> float:
+	var r: Variant = call("eval_stat_graph", list, card_name, pool)
+	return float(r) if (r is float or r is int) else 0.0
 
 
 ## Turn the flat node list into function-call trees.  (JS: parseCard)
@@ -130,7 +194,10 @@ func eval_any(e: Variant) -> float:
 func execute(inst: Dictionary) -> float:
 	match inst.id:
 		"summon": return 1.0 if await summon(inst) else 0.0
+		"summonunit": return 1.0 if await summon_unit(inst) else 0.0
 		"magicdmg": return 1.0 if await magic_damage(inst) else 0.0
+		"removedmg": return 1.0 if await remove_damage_node(inst) else 0.0
+		"gainlife": return 1.0 if await gain_life(inst) else 0.0
 		"then": return await then_node(inst)
 		"if": return await if_node(inst)
 		"and": return await all_node(inst, true)
@@ -188,6 +255,156 @@ func summon(inst: Dictionary) -> int:
 		kill(u)
 	_wait(0.5)
 	return 1  # summoned, even if it died at once
+
+
+# ---------- units from unit cards (2026-12-03) ----------
+
+## A unit card resolves: its unit appears on the zone picked when the card was played
+## (card.target_zone = [row, col]). Fails when that zone isn't free any more.
+func resolve_unit_card(card: Dictionary) -> int:
+	var z: Variant = null
+	if card.has("target_zone"):
+		z = game.board.zone(card.target_zone[0], card.target_zone[1])
+	else:  # put on the spell zone without Game.to_queue (tests): pick the zone now
+		z = await choose_target(card.name, {"side": "any", "kind": "zone"}, false, front_row_free(_caster_side()))
+		if aborting:
+			return 0
+	if z == null or not front_row_free(_caster_side()).call(z):
+		game.game_log("LOG_SUMMON_ZONE_TAKEN" if z != null else "LOG_SUMMON_NO_ZONE_FREE", "dim", {"card": card.name})
+		return 0
+	make_unit(card, z, card.card_id)
+	return 1
+
+
+## Summon unit(Card name, Zone): summon the unit of a unit card, looked up by name like a
+## Capsule. The zone must be a free zone of the caster's front row.
+func summon_unit(inst: Dictionary) -> int:
+	var nm := str(await eval_expr(_arg(inst, 0), "str", "")).strip_edges()
+	if aborting:
+		return 0
+	var c := CardPools.find(nm, _premade_only) if nm != "" else {}
+	if c.is_empty():
+		var why := "LOG_CAPSULE_PREMADE_ONLY" if _premade_only and not CardPools.find(nm).is_empty() else "LOG_SUMMON_UNIT_NOT_FOUND"
+		game.game_log(why, "dim", {"card": nm})
+		return 0
+	if not CardFrames.is_unit(c):
+		game.game_log("LOG_SUMMON_NOT_UNIT", "dim", {"card": nm})
+		return 0
+	var bad := CardFrames.errors(c)
+	if bad:
+		game.game_log("LOG_CAPSULE_ILLEGAL", "dim", {"card": nm, "error": bad[0]})
+		return 0
+	var tz: Variant = _arg(inst, 1)
+	if tz == null:
+		game.game_log("LOG_SUMMON_NO_ZONE", "dim")
+		return 0
+	var limit := front_row_free(_caster_side())
+	var t: Variant = await eval_target(tz, Glyphs.name_of("summonunit"), limit)
+	if aborting:
+		return 0
+	if t == null or not limit.call(t):
+		game.game_log("LOG_SUMMON_NO_ZONE_FREE" if t == null else "LOG_SUMMON_NOT_FRONT", "dim",
+				{"card": nm, "target": targets.describe(t)})
+		return 0
+	make_unit(c, t, int(_source.get("card_id", -1)))
+	return 1
+
+
+## Make the unit of unit card `c` on zone z. Its name gets "#n" from the second unit made
+## from that card this game (dead ones count too): Cultist, Cultist #2, Cultist #3...
+func make_unit(c: Dictionary, z: Zone, source_id: int) -> Unit:
+	var pool: String = c.get("pool", "")
+	var power := floorf(stat_now(c.get("power", []), c.name, pool))
+	var hp := floorf(stat_now(c.get("hp", []), c.name, pool))
+	var n: int = game.unit_counts.get(c.name, 0) + 1
+	game.unit_counts[c.name] = n
+	var u := Unit.new(c.name if n == 1 else tr("UNIT_NUMBERED").format({"name": c.name, "n": n}), power, hp)
+	u.card_name = c.name
+	u.source_entry = source_id
+	u.types = c.get("types", []).duplicate()
+	for kind in ["triggers", "activate", "passive"]:
+		for a in c.get(kind, []):
+			u.abilities.append({"kind": {"triggers": "trigger", "activate": "activate"}.get(kind, "passive"),
+				"def": a.duplicate(true), "source": "base", "uses": 0})
+	u.controller = _caster_side()
+	game.board.place(u, z.row, z.col)
+	game.game_log("LOG_SUMMON_APPEARS", "good",
+			{"name": u.name, "power": Glyphs.num_text(power), "hp": Glyphs.num_text(hp)})
+	_flash(z)
+	game.state()
+	if hp <= 0:
+		_wait(0.5)
+		kill(u)
+	_wait(0.5)
+	return u
+
+
+## "me" or "opp": who cast the spell that is resolving (always me for now: the opponent
+## has no cards yet; a unit's ability will cast for its controller).
+func _caster_side() -> String:
+	return _source.get("caster_side", "me")
+
+
+## A filter for zones: free (no unit) and on `side`'s front row.
+func front_row_free(side: String) -> Callable:
+	var row := 2 if side == "me" else 1
+	return func(t: Variant) -> bool: return t is Zone and t.row == row and not t.has_unit()
+
+
+## Remove damage(Target, Amount): take damage off a unit's or a spell's ledger, newest first.
+## There is no healing: players gain life instead (Gain life).
+func remove_damage_node(inst: Dictionary) -> int:
+	var ta: Variant = _arg(inst, 0)
+	if ta == null:
+		game.game_log("LOG_MD_NO_TARGET_INPUT", "dim")
+		return 0
+	var t: Variant = await eval_target(ta, Glyphs.name_of("removedmg"))
+	if aborting:
+		return 0
+	if t is Zone:
+		t = t.first_unit()
+		if t == null:
+			game.game_log("LOG_MD_EMPTY_ZONE", "dim")
+			return 0
+	if t == null:
+		game.game_log("LOG_MD_NO_TARGET", "dim")
+		return 0
+	if t is Player:
+		game.game_log("LOG_RD_PLAYER", "dim")
+		return 0
+	if t is BoardObject and not t is Unit:
+		game.game_log("LOG_MD_NO_HP", "dim", {"name": t.name})
+		return 0
+	var amt := floorf(maxf(0.0, await eval_expr(_arg(inst, 1), "num", 0)))
+	if aborting:
+		return 0
+	var removed: float = t.remove_damage(amt) if t is Unit else Ledger.remove(t.damage, amt)
+	game.game_log("LOG_DAMAGE_REMOVED", "good", {"name": targets.describe(t), "n": Glyphs.num_text(removed)})
+	game.state()
+	_wait(0.5)
+	return 1
+
+
+## Gain life(Player, Amount): a player gets HP (no maximum).
+func gain_life(inst: Dictionary) -> int:
+	var ta: Variant = _arg(inst, 0)
+	if ta == null:
+		game.game_log("LOG_MD_NO_TARGET_INPUT", "dim")
+		return 0
+	var t: Variant = await eval_target(ta, Glyphs.name_of("gainlife"))
+	if aborting:
+		return 0
+	if not t is Player:
+		game.game_log("LOG_GL_NOT_PLAYER", "dim", {"target": targets.describe(t)})
+		return 0
+	var amt := floorf(maxf(0.0, await eval_expr(_arg(inst, 1), "num", 0)))
+	if aborting:
+		return 0
+	t.hp += amt
+	game.game_log("LOG_YOU_GAIN" if t.who == "me" else "LOG_OPP_GAINS", "good", {"n": Glyphs.num_text(amt)})
+	game.state()
+	_wait(0.5)
+	return 1
 
 
 ## Magic damage(Target, Damage)
@@ -318,6 +535,8 @@ func summary(e: Variant) -> String:
 ## Ask the player to pick one of `keys` (a Choose node), through the same "choose" event and
 ## Game.choose_target() as a target pick. Tests answer from Game.test_picks. "" = skipped.
 func choose_branch(prompt: String, keys: Array[String], labels: Dictionary) -> String:
+	if _no_prompts:
+		return ""
 	if game.test_picks != null:
 		while true:
 			if game.test_picks.is_empty():
@@ -351,6 +570,9 @@ func capsule(e: Dictionary) -> float:
 	if c.is_empty():
 		var why := "LOG_CAPSULE_PREMADE_ONLY" if _premade_only and not CardPools.find(nm).is_empty() else "LOG_CAPSULE_NOT_FOUND"
 		game.game_log(why, "dim", {"card": nm})
+		return 0.0
+	if CardFrames.is_unit(c):
+		game.game_log("LOG_CAPSULE_UNIT", "dim", {"card": nm})
 		return 0.0
 	if nm in _stack:
 		game.game_log("LOG_CAPSULE_LOOP", "dim", {"card": nm})
@@ -387,7 +609,8 @@ func capsule(e: Dictionary) -> float:
 	return r
 
 
-## Deal damage to a Unit or a Player. Rounds down, ignores shields.  (JS: damage)
+## Deal damage to a Unit, a Player or a spell on the spell zone. Rounds down, ignores
+## shields.  (JS: damage) Units and spells write it in their ledger, with its source.
 func damage(t: Variant, amount: float) -> float:
 	var amt := floorf(amount)
 	if amt <= 0:
@@ -395,9 +618,16 @@ func damage(t: Variant, amount: float) -> float:
 	if t is Player:
 		t.hp -= amt  # player HP can go below 0
 		game.game_log("LOG_YOU_TAKE" if t.who == "me" else "LOG_OPP_TAKES", "hit", {"n": Glyphs.num_text(amt)})
+	elif Targets.is_spell(t):
+		var entry := source_info()
+		entry["amount"] = amt
+		t.damage.append(entry)
+		game.game_log("LOG_SPELL_TAKES_DAMAGE", "hit", {"card": t.name, "n": Glyphs.num_text(amt)})
+		if Targets.spell_stat(t, "hp") <= 0:
+			counter(t)
 	else:
 		var u: Unit = t
-		u.hp -= amt
+		u.take_damage(amt, source_info())
 		_flash(game.board.zone(u.row, u.col))
 		game.game_log("LOG_TAKES_DAMAGE", "hit", {"name": u.name, "n": Glyphs.num_text(amt)})
 		if u.hp <= 0:
@@ -408,11 +638,35 @@ func damage(t: Variant, amount: float) -> float:
 	return amt
 
 
-## A unit dies: what was attached to it drops onto its zone (a sword stays behind).
+## Where damage comes from right now: the spell-zone entry that is resolving, and the
+## capsules on the way ({} outside a play).
+func source_info() -> Dictionary:
+	if _source.is_empty():
+		return {}
+	return {"card_id": _source.card_id, "card_name": _source.name, "via": _stack.slice(1),
+		"entry_id": _source.card_id, "play_no": game.play_no}
+
+
+## A spell on the spell zone dropped to 0 HP: it leaves without resolving.
+func counter(card: Dictionary) -> void:
+	for i in game.queue.size():
+		if game.queue[i].card_id == card.card_id:
+			game.queue.remove_at(i)
+			break
+	game.game_log("LOG_SPELL_COUNTERED", "hit", {"card": card.name})
+	_leave_spell_zone(card)
+	game.state()
+
+
+## A unit dies: what was attached to it drops onto its zone (a sword stays behind), and it
+## goes to the graveyard as a record {card_id, kind: "unit", name, card_name, object_id,
+## damage, glyphs: []} (not a card: it can't go back to the hand).
 func kill(u: Unit) -> void:
 	for a in u.attachments.duplicate():  # duplicate: drop() changes the list
 		game.board.drop(a)
 	game.board.remove(u)
+	game.gy.push_back({"card_id": game.next_card_id(), "kind": "unit", "name": u.name, "card_name": u.card_name,
+		"object_id": u.object_id, "damage": u.damage.duplicate(true), "glyphs": []})
 	game.game_log("LOG_DIES", "hit", {"name": _display_name(u.name)})
 	game.state()
 
@@ -435,7 +689,9 @@ func check_over() -> void:
 
 ## Evaluate a target node: a Zone, BoardObject, Player, or null.  (JS: evalTgt)
 ## for_name = who is asking, for the prompt ("Magic damage").
-func eval_target(e: Variant, for_name: String) -> Variant:
+## limit (optional): only targets it says yes to may be picked (Summon unit: free zones of the
+## front row). Fixed targets (You, Opponent, Copy target) are returned as they are: check them.
+func eval_target(e: Variant, for_name: String, limit := Callable()) -> Variant:
 	if e == null:
 		return null
 	var t: Variant = null
@@ -450,20 +706,22 @@ func eval_target(e: Variant, for_name: String) -> Variant:
 		_:
 			var ty: Variant = _arg(e, 0)
 			var f: Dictionary = ty.p.duplicate() if ty else {"side": "any", "kind": "any"}
-			t = await choose_target(for_name, f, e.id == "auto")
+			t = await choose_target(for_name, f, e.id == "auto", limit)
 	if t != null:
 		_last_target = t
 	return t
 
 
 ## Pick a target that fits f: at random, from Game.test_picks, or by asking the player.  (JS: chooseTarget)
-func choose_target(for_name: String, f: Dictionary, random: bool) -> Variant:
+func choose_target(for_name: String, f: Dictionary, random: bool, limit := Callable()) -> Variant:
 	var pool := targets.candidates(f)
+	if limit.is_valid():
+		pool = pool.filter(limit)
 	var type_text := Glyphs.type_label(f)
 	if pool.is_empty():
 		game.game_log("LOG_NO_VALID_TARGET", "dim", {"name": for_name, "type": type_text})
 		return null
-	if random:
+	if random or _no_prompts:  # HP / Power graphs never ask: a Target picks at random there
 		return pool.pick_random()
 	if game.test_picks != null:  # tests answer the prompts in order ("" = skip)  (JS: TEST_PICKS)
 		while true:
@@ -473,7 +731,7 @@ func choose_target(for_name: String, f: Dictionary, random: bool) -> Variant:
 			if k == "":
 				return null
 			var t: Variant = targets.from_key(k)
-			if targets.matches(t, f):
+			if targets.matches(t, f) and (not limit.is_valid() or limit.call(t)):
 				return t
 			game.game_log("LOG_NOT_VALID_TARGET", "dim", {"type": type_text})
 	# Ask the player. The UI only lets them pick one of these keys.
@@ -519,6 +777,14 @@ func eval_expr(e: Variant, want: String, fallback: Variant) -> Variant:
 			game.game_log("LOG_MATH1", "dim", {"op": Glyphs.op1_text(e.p.get("op")), "a": _num3(a), "v": _num3(v)})
 		"capsule":
 			v = await capsule(e)
+		"istype":
+			var for_name := Glyphs.name_of("istype")
+			var t: Variant = await eval_target(_arg(e, 0), for_name)
+			var sp := str(await eval_expr(_arg(e, 1), "str", ""))
+			if t is Zone:
+				t = t.first_unit()
+			v = 1.0 if t is Unit and Species.any_is_a(t.types, sp) else 0.0
+			game.game_log("LOG_ISTYPE", "dim", {"target": targets.describe(t), "species": sp, "v": _num3(v)})
 		"math2":
 			var a: float = await eval_expr(_arg(e, 0), "num", 0)
 			var b: float = await eval_expr(_arg(e, 1), "num", 0)

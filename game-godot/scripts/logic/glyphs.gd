@@ -32,7 +32,10 @@ const CAT_COLORS := {
 ## Name and description are the keys GLYPH_<ID> and GLYPH_<ID>_DESC: see name_of() / description().
 const DEFS := {
 	"summon": {"c": "effect"},
+	"summonunit": {"c": "effect"},
 	"magicdmg": {"c": "effect"},
+	"removedmg": {"c": "effect"},
+	"gainlife": {"c": "effect"},
 	"then": {"c": "logic"},
 	"if": {"c": "logic"},
 	"and": {"c": "logic"},
@@ -51,6 +54,7 @@ const DEFS := {
 	"math2": {"c": "value"},
 	"groupstat": {"c": "value"},
 	"math1": {"c": "value"},
+	"istype": {"c": "value"},
 }
 
 ## The four stats, as dropdown options (value, text key). Value and Group stat share them.
@@ -67,7 +71,7 @@ var PARAMS := {
 			"options": [["any", "OPT_SIDE_ANY"], ["enemy", "OPT_SIDE_ENEMY"], ["mine", "OPT_SIDE_MINE"]]},
 		{"key": "kind", "label": "PARAM_KIND", "default": "creature", "type": "select",
 			"options": [["creature", "OPT_KIND_CREATURE"], ["player", "OPT_KIND_PLAYER"], ["unit", "OPT_KIND_UNIT"],
-				["empty", "OPT_KIND_EMPTY"], ["zone", "OPT_KIND_ZONE"], ["any", "OPT_KIND_ANY"]]},
+				["empty", "OPT_KIND_EMPTY"], ["zone", "OPT_KIND_ZONE"], ["spell", "OPT_KIND_SPELL"], ["any", "OPT_KIND_ANY"]]},
 	],
 	"value": [
 		{"key": "mode", "label": "PARAM_SOURCE", "default": "num", "type": "select",
@@ -122,7 +126,12 @@ const COUNT_OPTIONS := [[2, "2"], [3, "3"], [4, "4"], [5, "5"], [6, "6"], [7, "7
 ## "num" (number), "str" (text). All and Any are not here: their inputs depend on Count (args_of).
 const ARGS := {
 	"summon": [["tgt", "ARG_ZONE"], ["str", "ARG_NAME"], ["num", "ARG_POWER"], ["num", "ARG_HP"]],
+	# Summon unit (2026-12-03): the unit card's name first (like Capsule), then the zone.
+	"summonunit": [["str", "ARG_UNIT_CARD"], ["tgt", "ARG_ZONE"]],
 	"magicdmg": [["tgt", "ARG_TARGET"], ["num", "ARG_DAMAGE"]],
+	"removedmg": [["tgt", "ARG_TARGET"], ["num", "ARG_AMOUNT"]],
+	"gainlife": [["tgt", "ARG_PLAYER"], ["num", "ARG_AMOUNT"]],
+	"istype": [["tgt", "ARG_OF"], ["str", "ARG_SPECIES"]],
 	"then": [["any", "ARG_FIRST"], ["any", "ARG_THEN"]],
 	"if": [["any", "ARG_CONDITION"], ["any", "ARG_IF_TRUE"], ["any", "ARG_IF_FALSE"]],
 	"and": [["any", "ARG_A"], ["any", "ARG_B"]],
@@ -139,9 +148,9 @@ const OPTIONAL := ["type", "tgt"]
 ## Node ids that give a target.  (JS: TGT)
 const TARGETS := ["manual", "auto", "tme", "topp", "copyt"]
 ## Node ids that give a value (number or text).  (JS: VAL)
-const VALUES := ["value", "string", "math2", "groupstat", "math1"]
+const VALUES := ["value", "string", "math2", "groupstat", "math1", "istype"]
 ## Everything that is not an ability.  (JS: EXPR)
-const EXPRESSIONS := ["value", "string", "math2", "groupstat", "math1", "manual", "auto", "tme", "topp", "copyt", "objtype"]
+const EXPRESSIONS := ["value", "string", "math2", "groupstat", "math1", "istype", "manual", "auto", "tme", "topp", "copyt", "objtype"]
 
 
 ## The inputs of one node on a card. Value and String only take a target in their "stat" / "name" modes.  (JS: argsOf)
@@ -231,7 +240,7 @@ func visible_params(g: Dictionary) -> Array:
 
 const SIDE_KEYS := {"any": "TYPE_SIDE_ANY", "enemy": "TYPE_SIDE_ENEMY", "mine": "TYPE_SIDE_MINE"}
 const KIND_KEYS := {"creature": "KIND_CREATURE", "player": "KIND_PLAYER", "unit": "KIND_UNIT",
-	"empty": "KIND_EMPTY", "zone": "KIND_ZONE", "any": "KIND_ANY"}
+	"empty": "KIND_EMPTY", "zone": "KIND_ZONE", "spell": "KIND_SPELL", "any": "KIND_ANY"}
 const VALUE_SOURCE_KEYS := {"hand": "VALUE_SRC_HAND", "gy": "VALUE_SRC_GY", "mine": "VALUE_SRC_MINE", "enemy": "VALUE_SRC_ENEMY"}
 const STAT_KEYS := {"hp": "STAT_NAME_HP", "power": "STAT_NAME_POWER", "maxhp": "STAT_NAME_MAXHP", "shield": "STAT_NAME_SHIELD"}
 const ROUND_KEYS := {"up": "ROUND_UP", "down": "ROUND_DOWN", "near": "ROUND_NEAR"}

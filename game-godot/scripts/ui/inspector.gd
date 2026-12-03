@@ -5,8 +5,9 @@ extends Node
 ## Like CardDesigner and SavedPanel it is a controller Node: main.gd hands it the
 ## Controls once (setup) and calls show_card / show_object on hover.
 ##
-## Only one frame exists so far, the simple spell frame; more frames (creature...) will
-## each get their own layout here.
+## Frames (2026-12-03): spell cards show their HP and glyphs, unit cards their stats, species
+## and abilities (as text: abilities don't run yet). Units on the board show their species,
+## abilities and the damage they took, grouped by source ("Fire Ball 3 · Double Fire Ball 3×2").
 
 var _name: Label
 var _type: Label
@@ -14,6 +15,8 @@ var _stats: Label
 var _chips: HFlowContainer
 var _lines: VBoxContainer
 var _hint: Label
+## The board object shown (its object_id), so a redraw can show its new state; -1 = none.
+var shown_object := -1
 
 
 func setup(name_label: Label, type_label: Label, stats_label: Label, chips: HFlowContainer,
@@ -28,6 +31,7 @@ func setup(name_label: Label, type_label: Label, stats_label: Label, chips: HFlo
 
 
 func clear() -> void:
+	shown_object = -1
 	_name.text = "INSPECT_NOTHING"
 	_type.text = ""
 	_stats.text = ""
@@ -37,15 +41,33 @@ func clear() -> void:
 	_clear(_lines)
 
 
-## A card {name, glyphs}: its chips, and one line per glyph with what the glyph does.
+## A card {name, glyphs, frame fields}: its chips, and one line per glyph with what the
+## glyph does (a unit card: its stats, species and abilities).
 func show_card(card: Dictionary) -> void:
+	shown_object = -1
 	_hint.visible = false
 	_name.text = card.name
-	var n: int = card.glyphs.size()
-	_type.text = tr("INSPECT_TYPE_SPELL").format({"n": n})
-	_stats.visible = false
 	_clear(_chips)
 	_clear(_lines)
+	for chip in CardView.frame_chips(card):
+		_chips.add_child(chip)
+	if CardFrames.is_unit(card):
+		_type.text = tr("INSPECT_TYPE_UNIT_CARD").format({"types": ", ".join(PackedStringArray(card.get("types", [])))})
+		_stats.visible = true
+		_stats.text = CardView.summary_text(card)
+		for kind in [["triggers", "trigger"], ["activate", "activate"], ["passive", "passive"]]:
+			for a in card.get(kind[0], []):
+				_add_line(CardFrames.ability_text(kind[1], a))
+		if card.has("damage") and not card.damage.is_empty():
+			_add_line(tr("INSPECT_DAMAGE").format({"text": Ledger.text(card.damage)}))
+		return
+	var n: int = card.glyphs.size()
+	_type.text = tr("INSPECT_TYPE_SPELL").format({"n": n})
+	_stats.visible = card.has("hp")
+	_stats.text = CardView.summary_text(card) if card.has("max_hp") else tr("INSPECT_SPELL_HP").format(
+			{"hp": " → ".join(PackedStringArray(card.get("hp", []).map(Glyphs.label)))})
+	if card.has("damage") and not card.damage.is_empty():
+		_add_line(tr("INSPECT_DAMAGE").format({"text": Ledger.text(card.damage)}))
 	for g in card.glyphs:
 		_chips.add_child(CardView.make_chip(g))
 		var line := Label.new()
@@ -58,16 +80,22 @@ func show_card(card: Dictionary) -> void:
 
 ## A board object snapshot (a unit, or anything else on a zone).
 func show_object(d: Dictionary) -> void:
+	shown_object = d.object_id
 	_hint.visible = false
 	_name.text = d.name
 	_clear(_chips)
 	_clear(_lines)
 	if d.kind == &"unit":
-		_type.text = "INSPECT_TYPE_UNIT"
+		var types: Array = d.get("types", [])
+		_type.text = tr("INSPECT_TYPE_UNIT_OF").format({"types": ", ".join(PackedStringArray(types))}) if types else tr("INSPECT_TYPE_UNIT")
 		_stats.visible = true
 		_stats.text = tr("INSPECT_UNIT_STATS").format({
 				"power": Glyphs.num_text(d.power), "hp": Glyphs.num_text(d.hp),
 				"max": Glyphs.num_text(d.max_hp), "shield": Glyphs.num_text(d.shield)})
+		for a in d.get("abilities", []):
+			_add_line(CardFrames.ability_text(a.kind, a.def))
+		if not d.get("damage", []).is_empty():
+			_add_line(tr("INSPECT_DAMAGE").format({"text": Ledger.text(d.damage)}))
 	else:
 		_type.text = tr("INSPECT_TYPE_OBJECT").format({"kind": String(d.kind)})
 		_stats.visible = false
@@ -76,6 +104,15 @@ func show_object(d: Dictionary) -> void:
 		line.text = tr("ATTACHMENT").format({"name": a.name})
 		line.theme_type_variation = &"InspectLine"
 		_lines.add_child(line)
+
+
+func _add_line(text: String) -> void:
+	var line := Label.new()
+	line.text = text
+	line.theme_type_variation = &"InspectLine"
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_lines.add_child(line)
 
 
 func _clear(container: Node) -> void:

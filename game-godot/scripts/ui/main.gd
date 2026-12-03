@@ -83,7 +83,7 @@ func _ready() -> void:
 	_inspector.setup(%InspectName, %InspectType, %InspectStats, %InspectChips, %InspectLines, %InspectHint)
 	%MyHandTray.board = _board3d
 	_designer.setup(%CardName, %Chain, %DesignError, %AddHandButton, %AddDeckButton,
-			%ClearChainButton, %Palette)
+			%ClearChainButton, %Palette, %FrameSelect)
 	_designer.add_requested.connect(_on_design_add_requested)
 	_saved.setup(%SavedList, %SaveCardButton, %ExportCardButton, %ImportButton, %ExportAllButton, _designer)
 	_saved.add_requested.connect(_on_design_add_requested)  # To hand / To deck: same as the designer's buttons
@@ -244,6 +244,28 @@ func _refresh() -> void:
 		_board3d.show_player(who, s.players[who])
 	_refresh_cards(s)
 	_apply_target_marks()
+	_refresh_inspector(s)
+
+
+## The Inspector follows the object it shows: new damage, or "nothing" when it is gone.
+func _refresh_inspector(s: Dictionary) -> void:
+	if _inspector.shown_object < 0:
+		return
+	var found := _find_object(s.zones.reduce(func(acc, z): return acc + z.objects, []), _inspector.shown_object)
+	if found.is_empty():
+		_inspector.clear()
+	else:
+		_inspector.show_object(found)
+
+
+func _find_object(objects: Array, id: int) -> Dictionary:
+	for o in objects:
+		if o.object_id == id:
+			return o
+		var inner := _find_object(o.attachments, id)
+		if not inner.is_empty():
+			return inner
+	return {}
 
 
 ## The snapshot as it will look once the queued actions have run: their cards are moved
@@ -304,7 +326,11 @@ func _refresh_cards(s: Dictionary) -> void:
 	_clear(%GraveyardList)
 	for i in range(s.gy.size() - 1, -1, -1):
 		var label := Label.new()
-		label.text = s.gy[i].name
+		var entry: Dictionary = s.gy[i]
+		label.text = tr("GRAVE_UNIT").format({"name": entry.name}) if entry.get("kind") == "unit" else entry.name
+		if entry.get("kind") == "unit" and not entry.get("damage", []).is_empty():
+			label.tooltip_text = tr("INSPECT_DAMAGE").format({"text": Ledger.text(entry.damage)})
+			label.mouse_filter = Control.MOUSE_FILTER_PASS
 		label.theme_type_variation = &"GraveyardEntry"
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		%GraveyardList.add_child(label)
@@ -332,7 +358,7 @@ func _refresh_cards(s: Dictionary) -> void:
 		entry.text = tr("DECK_ENTRY").format({"n": k + 1, "name": c.name})
 		entry.theme_type_variation = &"DeckEntry"
 		entry.tooltip_text = tr("DECK_ENTRY_TOOLTIP").format(
-				{"chain": " → ".join(PackedStringArray(c.glyphs.map(Glyphs.label)))})
+				{"chain": CardView.summary_text(c) if CardFrames.is_unit(c) else " → ".join(PackedStringArray(c.glyphs.map(Glyphs.label)))})
 		# Labels ignore the mouse by default. PASS (not STOP): the entry gets clicks and its
 		# tooltip, and a card dropped on it still reaches the deck panel (phase 6).
 		entry.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -373,6 +399,11 @@ func _configure_queue_card(view: CardView, card: Dictionary, i: int) -> void:
 	if not view.remove_pressed.is_connected(_on_queue_card_removed):
 		view.remove_pressed.connect(_on_queue_card_removed, CONNECT_DEFERRED)
 		view.mouse_entered.connect(func(): _inspector.show_card(view.card))
+		# A spell on the spell zone can be a target (Magic damage on a spell: the counter
+		# mechanic, 2026-12-03): click it while it is marked.
+		view.gui_input.connect(func(ev: InputEvent):
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				_on_spell_card_pressed(view.card))
 		# Its ✕ button is STOP: let a hand card dropped on it still land in the spell zone.
 		var stops: Array[Control] = []
 		_collect_stop_controls(view, stops)
@@ -397,7 +428,7 @@ func _on_card_edit_pressed(card: Dictionary) -> void:
 
 ## Add to hand / Add to deck in the designer. The card is made now (so it has its card_id
 ## and can be drawn as pending), and added when the action runs.  (JS: #addHand / #addDeck)
-func _on_design_add_requested(where: String, card_name: String, glyphs: Array) -> void:
+func _on_design_add_requested(where: String, card_name: String, glyphs: Array, frame: Dictionary = {}) -> void:
 	if card_name == "":
 		# "Card N": the first N that no pool and no card in play (or still queued) uses.
 		var taken := Game.card_names()
@@ -405,13 +436,13 @@ func _on_design_add_requested(where: String, card_name: String, glyphs: Array) -
 			if a.type in ["add_to_hand", "add_to_deck"]:
 				taken[a.card.name] = true
 		card_name = CardPools.default_name(taken)
-	_do("add_to_hand" if where == "hand" else "add_to_deck", Game.mk(card_name, glyphs))
+	_do("add_to_hand" if where == "hand" else "add_to_deck", Game.mk(card_name, glyphs, "", frame))
 
 
 ## To hand / To deck on the Premade tab: the copy remembers it is premade (its capsules may
 ## only call premade cards).
-func _on_premade_add_requested(where: String, card_name: String, glyphs: Array) -> void:
-	_do("add_to_hand" if where == "hand" else "add_to_deck", Game.mk(card_name, glyphs, "premade"))
+func _on_premade_add_requested(where: String, card_name: String, glyphs: Array, frame: Dictionary = {}) -> void:
+	_do("add_to_hand" if where == "hand" else "add_to_deck", Game.mk(card_name, glyphs, "premade", frame))
 
 
 func _on_deck_entry_input(event: InputEvent, card: Dictionary) -> void:
@@ -569,6 +600,15 @@ func _apply_target_marks() -> void:
 	for who in ["opp", "me"]:
 		var ok := _legal("player:" + who)
 		_board3d.set_plate_mark(who, 1 if ok else (2 if picking else 0))
+	for view in %SpellList.get_children():
+		if view is CardView:
+			view.set_target_mark(1 if _legal("spell:%d" % view.card.card_id) else (2 if picking else 0))
+
+
+func _on_spell_card_pressed(card: Dictionary) -> void:
+	var key := "spell:%d" % card.card_id
+	if _legal(key):
+		_pick.call_deferred(key)  # deferred: the pick redraws the list this view is in
 
 
 func _on_zone_pressed(row: int, col: int) -> void:

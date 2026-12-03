@@ -29,6 +29,7 @@ const SUITES := [
 	"res://tests/test_logic.gd",
 	"res://tests/test_capsules.gd",
 	"res://tests/test_pools.gd",
+	"res://tests/test_frames.gd",
 ]
 ## Where the saved-card tests write (not your real saved cards).
 const SCRATCH_SAVED := "user://test_saved_cards.json"

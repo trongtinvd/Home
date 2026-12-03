@@ -123,7 +123,7 @@ func sample(card_name: String) -> Array:
 ## were left over (0 = every pick was asked for).  (JS: play)
 func play(glyphs: Array, picks: Array = []) -> int:
 	Game.test_picks = picks.duplicate()
-	Game.queue = [Game.mk("Test card", glyphs)]
+	Game.queue = [Game.mk("Test card", glyphs, "", CardFrames.spell("", [], 1))]  # every spell has HP
 	await Game.rules.play_all()
 	var left: int = Game.test_picks.size()
 	Game.test_picks = null

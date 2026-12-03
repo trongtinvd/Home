@@ -12,6 +12,11 @@ extends RefCounted
 ##   {"format": "glyphcast-cards", "version": 2, "cards": [{"name": ..., "glyphs": [{"id", "p"}, ...]}]}
 ## Version 2 (2026-12-03): one top node per card, logic nodes, capsules. Version 1 files still
 ## load; their cards with several top-level abilities just show as ILLEGAL until rebuilt.
+## Version 3 (2026-12-03, card frames, see CardFrames):
+##   spell  {"frame": "spell", "name", "hp": [nodes], "glyphs": [nodes]}
+##   unit   {"frame": "unit", "name", "power": [nodes], "hp": [nodes], "types": [...],
+##           "triggers": [...], "activate": [...], "passive": [...]}
+## Version 1 / 2 cards load as spells without HP: ILLEGAL ("needs HP") until edited.
 ##
 ## Pool rules (2026-12-03, see CardPools): a card can't be saved or imported under a premade
 ## card's name, nor when it would capsule itself (a loop). Export adds the player cards a
@@ -22,7 +27,7 @@ extends RefCounted
 ## to do with the cards.
 
 const FORMAT := "glyphcast-cards"
-const VERSION := 2
+const VERSION := 3
 
 ## Where the saved cards are kept. A static var (not a const) so the tests can point it
 ## at a scratch file and leave your real saved cards alone.
@@ -68,8 +73,8 @@ static func _read() -> Array:
 		return []
 	var out := []
 	for c in list:
-		if c is Dictionary and c.get("name") is String and c.get("glyphs") is Array:
-			out.append({"name": c.name, "glyphs": _clean_glyphs(c.glyphs)})
+		if c is Dictionary and c.get("name") is String and (c.get("glyphs") is Array or c.get("frame") == CardFrames.UNIT):
+			out.append(_clean_card(c, c.name))
 	return out
 
 
@@ -85,22 +90,26 @@ static func store(cards: Array) -> bool:
 
 ## Save a card under its name; a saved card with the same name is replaced (and the new
 ## one goes to the end, like the web version).  (JS: #saveCard)
-## Refused (false) when check_save() finds a problem.
-static func save(card_name: String, glyphs: Array) -> bool:
-	if check_save(card_name, glyphs) != "":
+## frame = its frame fields (CardFrames.fields: frame, hp, power, types, abilities); none =
+## a spell without HP (illegal until it gets one). Refused (false) when check_save() finds a problem.
+static func save(card_name: String, glyphs: Array, frame: Dictionary = {}) -> bool:
+	var c := {"name": card_name, "glyphs": Glyphs.clone(glyphs)}
+	c.merge(CardFrames.fields(frame))
+	if check_save(card_name, c) != "":
 		return false
-	var cards := load_all().filter(func(c): return c.name != card_name)
-	cards.append({"name": card_name, "glyphs": Glyphs.clone(glyphs)})
+	var cards := load_all().filter(func(x): return x.name != card_name)
+	cards.append(c)
 	return store(cards)
 
 
 ## Why a card can't be saved under this name (a translation key), or "" if it can:
 ## SAVE_ERR_PREMADE_NAME (a premade card has that name), SAVE_ERR_LOOP (it would capsule itself).
-static func check_save(card_name: String, glyphs: Array, player_cards: Variant = null) -> String:
+## what = the card (Dictionary, every graph counts) or just its node list.
+static func check_save(card_name: String, what: Variant, player_cards: Variant = null) -> String:
 	if CardPools.is_premade_name(card_name):
 		return "SAVE_ERR_PREMADE_NAME"
 	var others: Array = (player_cards if player_cards != null else cached()).filter(func(c): return c.name != card_name)
-	if CardPools.reaches_self(card_name, glyphs, others):
+	if CardPools.reaches_self(card_name, what, others):
 		return "SAVE_ERR_LOOP"
 	return ""
 
@@ -139,7 +148,7 @@ static func import_text(text: String) -> Dictionary:
 	# A card that loops is dropped. Dropping it can't create a loop elsewhere.
 	var looping := {}
 	for c in incoming:
-		if CardPools.reaches_self(c.name, c.glyphs, merged):
+		if CardPools.reaches_self(c.name, c, merged):
 			looping[c.name] = true
 			result.refused.append({"name": c.name, "reason": "SAVE_ERR_LOOP"})
 	incoming = incoming.filter(func(c): return not looping.has(c.name))
@@ -165,8 +174,30 @@ static func with_dependencies(cards: Array) -> Array:
 static func cards_to_json(cards: Array) -> String:
 	var out := []
 	for c in cards:
-		out.append({"name": c.name, "glyphs": c.glyphs.map(func(g): return {"id": g.id, "p": g.p})})
+		out.append(card_json(c))
 	return JSON.stringify({"format": FORMAT, "version": VERSION, "cards": out}, "\t", false)  # false: keep this key order
+
+
+## One card as it is written in a file (version 3, see the top of this file).
+static func card_json(c: Dictionary) -> Dictionary:
+	var plain := func(list: Array): return list.map(func(g): return {"id": g.id, "p": g.p})
+	if CardFrames.is_unit(c):
+		var abilities := {}
+		for kind in ["triggers", "activate", "passive"]:
+			abilities[kind] = c.get(kind, []).map(func(a: Dictionary):
+				var d := a.duplicate()
+				for k in ["hp", "condition", "effect"]:
+					if d.has(k):
+						d[k] = plain.call(d[k])
+				return d)
+		return {"frame": CardFrames.UNIT, "name": c.name, "power": plain.call(c.get("power", [])),
+			"hp": plain.call(c.get("hp", [])), "types": c.get("types", []).duplicate(),
+			"triggers": abilities.triggers, "activate": abilities.activate, "passive": abilities.passive}
+	var out := {"frame": CardFrames.SPELL, "name": c.name}
+	if c.has("hp"):
+		out.hp = plain.call(c.hp)
+	out.glyphs = plain.call(c.get("glyphs", []))
+	return out
 
 
 ## Read a card file. Accepts a full export file, a bare array of cards, or a single card.
@@ -185,17 +216,22 @@ static func parse(text: String) -> Dictionary:
 		if not valid_card(c):
 			skipped += 1
 			continue
-		cards.append({"name": c.name.strip_edges(), "glyphs": _clean_glyphs(c.glyphs)})
+		cards.append(_clean_card(c, c.name.strip_edges()))
 	return {"cards": cards, "skipped": skipped, "error": ""}
 
 
-## A card that can be imported: a name, at least one node, every node known.  (JS: validCard)
+## A card that can be imported: a name, at least one node (a spell's effect; a unit card
+## needs none), every node of every graph known.  (JS: validCard)
 static func valid_card(c: Variant) -> bool:
-	if not (c is Dictionary and c.get("name") is String and c.get("glyphs") is Array):
+	if not (c is Dictionary and c.get("name") is String) or c.name.strip_edges() == "":
 		return false
-	if c.name.strip_edges() == "" or c.glyphs.is_empty():
+	var unit: bool = c.get("frame") == CardFrames.UNIT
+	if not unit and not (c.get("glyphs") is Array and not c.glyphs.is_empty()):
 		return false
-	return c.glyphs.all(func(g): return g is Dictionary and g.get("id") is String and Glyphs.DEFS.has(g.id))
+	for list in CardFrames.glyph_lists(c):
+		if not list is Array or not list.all(func(g): return g is Dictionary and g.get("id") is String and Glyphs.DEFS.has(g.id)):
+			return false
+	return true
 
 
 ## A name that is safe as a file name: "Fire Bolt!" -> "Fire_Bolt".  (JS: fileSafe)
@@ -218,6 +254,39 @@ static func _card_list(data: Variant) -> Variant:
 		if data.has("glyphs"):
 			return [data]
 	return null
+
+
+## A card read from a file, with its name and every graph cleaned (_clean_glyphs). Fields of
+## the wrong type are dropped (CardFrames reports what is missing).
+static func _clean_card(c: Dictionary, card_name: String) -> Dictionary:
+	var out := {"name": card_name, "glyphs": _clean_glyphs(c.glyphs) if c.get("glyphs") is Array else []}
+	if c.get("frame") == CardFrames.UNIT:
+		out.frame = CardFrames.UNIT
+		for k in ["power", "hp"]:
+			out[k] = _clean_glyphs(c[k]) if c.get(k) is Array else []
+		out.types = c.types.filter(func(t): return t is String) if c.get("types") is Array else []
+		for kind in ["triggers", "activate", "passive"]:
+			out[kind] = []
+			if not c.get(kind) is Array:
+				continue
+			for a in c[kind]:
+				if not a is Dictionary:
+					continue
+				var d := {}
+				match kind:
+					"triggers":
+						d.when = str(a.get("when", "summoned"))
+						d.scope = str(a.get("scope", "self"))
+					"activate":
+						d.name = str(a.get("name", ""))
+				for k in (["condition", "effect"] if kind == "passive" else ["hp", "condition", "effect"]):
+					d[k] = _clean_glyphs(a[k]) if a.get(k) is Array else []
+				out[kind].append(d)
+	else:
+		out.frame = CardFrames.SPELL
+		if c.get("hp") is Array:
+			out.hp = _clean_glyphs(c.hp)
+	return out
 
 
 ## Plain {id, p} nodes with every param present: defaults first, the file's values on top.

@@ -12,6 +12,11 @@ extends RefCounted
 ## Then / All... Nodes left over after the top node's tree are an error. A value on top is
 ## legal but warned about (it does nothing on its own; it is meant to be capsuled).
 ##
+## mode (2026-12-03, card frames): "effect" = a spell's or ability's effect (as above);
+## "value" = an HP / Power / condition graph (CardFrames): it must give a number, so
+## abilities (Summon, Magic damage...) are errors anywhere in it, a value on top is normal,
+## and a Target (manual) only warns: these graphs never ask the player, it picks at random.
+##
 ## card_name / pool (optional) turn on the card-pool checks: capsule targets must exist,
 ## premade cards may only capsule premade cards, a card may not capsule itself (a loop), and
 ## a player card may not use a premade card's name. pool = "premade", "player" or "" (a card
@@ -20,7 +25,7 @@ extends RefCounted
 
 ## One entry per node: {depth, role, warn: [texts], err: [texts]}.
 ##   warn = allowed but suspicious, err = illegal (the card can't be built or played).
-static func analyze(list: Array, card_name := "", pool := "") -> Array:
+static func analyze(list: Array, card_name := "", pool := "", mode := "effect") -> Array:
 	var out := []
 	for g in list:
 		out.append({"depth": 0, "role": "", "want": "", "warn": [], "err": []})
@@ -37,9 +42,15 @@ static func analyze(list: Array, card_name := "", pool := "") -> Array:
 			out[i].err.append(_t("CHECK_STRING_ON_TOP"))
 		elif not Glyphs.fits("any", g.id):
 			out[i].err.append(_t("CHECK_NOT_AN_INPUT"))
-		elif g.id in Glyphs.VALUES:
+		elif g.id in Glyphs.VALUES and mode != "value":
 			out[i].warn.append(_t("CHECK_VALUE_ON_TOP"))
 		i = _take_args(list, out, i, 1)
+	if mode == "value":
+		for k in list.size():
+			if Glyphs.category(list[k].id) == "effect":
+				out[k].err.append(_t("CHECK_EFFECT_IN_VALUE"))
+			elif list[k].id == "manual" or list[k].id == "choose":
+				out[k].warn.append(_t("CHECK_PICK_IN_VALUE"))
 	# Copy target needs a target picked before it on the card
 	for k in list.size():
 		if list[k].id == "copyt" and not list.slice(0, k).any(
@@ -48,13 +59,15 @@ static func analyze(list: Array, card_name := "", pool := "") -> Array:
 	for k in list.size():
 		if list[k].id == "capsule":
 			_capsule_check(list, out, k, card_name, pool)
+		elif list[k].id == "summonunit":
+			_summon_unit_check(list, out, k, pool)
 	for e in out:
 		e.erase("want")
 	return out
 
 
 ## All blocking problems of a card, as text. Empty = legal.  (JS: cardErrors)
-static func errors(list: Array, card_name := "", pool := "") -> Array[String]:
+static func errors(list: Array, card_name := "", pool := "", mode := "effect") -> Array[String]:
 	var e: Array[String] = []
 	if list.is_empty():
 		e.append(_t("CHECK_EMPTY_CARD"))
@@ -64,7 +77,7 @@ static func errors(list: Array, card_name := "", pool := "") -> Array[String]:
 		return e
 	if pool == "player" and CardPools.is_premade_name(card_name):
 		e.append(_t("CHECK_NAME_PREMADE", {"card": card_name}))
-	var an := analyze(list, card_name, pool)
+	var an := analyze(list, card_name, pool, mode)
 	for i in list.size():
 		for text in an[i].err:
 			e.append(_t("CHECK_ERROR_LINE", {"node": Glyphs.name_of(list[i].id), "n": i + 1, "text": text}))
@@ -132,12 +145,33 @@ static func _capsule_check(list: Array, out: Array, k: int, card_name: String, p
 		else:
 			out[k].err.append(_t("CHECK_CAPSULE_NOT_FOUND", {"card": nm}))
 		return
+	if CardFrames.is_unit(c):
+		out[k].err.append(_t("CHECK_CAPSULE_UNIT", {"card": nm}))
+		return
 	if nm == card_name or CardPools.reaches_self(card_name, [list[k], list[k + 1]]):
 		out[k].err.append(_t("CHECK_CAPSULE_LOOP", {"card": card_name}))
 		return
 	# Everything returns a number, but an ability's number is only 1 / 0 (success / fail).
 	if out[k].want == "num" and not c.glyphs.is_empty() and Glyphs.runs(c.glyphs[0].get("id", "")):
 		out[k].warn.append(_t("CHECK_CAPSULE_GIVES_SUCCESS", {"card": nm}))
+
+
+# Summon unit k: its card name (when fixed) must be a unit card that exists.
+static func _summon_unit_check(list: Array, out: Array, k: int, pool: String) -> void:
+	if k + 1 >= list.size() or not Glyphs.fits("str", list[k + 1].id):
+		return
+	var nm := CardPools.fixed_name(list, k)
+	if nm == "":
+		out[k].warn.append(_t("CHECK_CAPSULE_FROM_BOARD"))
+		return
+	var c := CardPools.find(nm, pool == "premade")
+	if c.is_empty():
+		if pool == "premade" and not CardPools.find(nm).is_empty():
+			out[k].err.append(_t("CHECK_CAPSULE_PREMADE_ONLY", {"card": nm}))
+		else:
+			out[k].err.append(_t("CHECK_SUMMON_NOT_FOUND", {"card": nm}))
+	elif not CardFrames.is_unit(c):
+		out[k].err.append(_t("CHECK_SUMMON_NOT_UNIT", {"card": nm}))
 
 
 # Static functions have no `self`, so no tr(): ask the TranslationServer directly.

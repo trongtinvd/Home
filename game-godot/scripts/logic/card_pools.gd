@@ -10,18 +10,23 @@ extends RefCounted
 ## premade card's name, so a lookup by name always finds at most one card. Premade cards may
 ## only capsule premade cards (premade_only); player cards may capsule either pool.
 ##
-## A found card is {name, glyphs, pool: "premade" | "player"}.
+## A found card is {name, glyphs, pool: "premade" | "player"} plus its frame fields (see
+## CardFrames: frame, hp, power, types, abilities). It is the pool's own copy: only read it.
 ## Static only. `player_cards` arguments let SavedCards check a list that isn't stored yet
 ## (an import) instead of the saved file.
 
 static var _premade: Array = []
 
 
-## Every premade card: [{name, glyphs}]. Built once (the samples never change while playing).
+## Every premade card: [{name, glyphs, frame fields}]. Built once (the samples never change
+## while playing). Game.samples() gives [name, glyphs, frame fields].
 static func premade() -> Array:
 	if _premade.is_empty():
 		for s in Game.samples():
-			_premade.append({"name": s[0], "glyphs": s[1]})
+			var c := {"name": s[0], "glyphs": s[1]}
+			if s.size() > 2:
+				c.merge(s[2])
+			_premade.append(c)
 	return _premade
 
 
@@ -38,28 +43,38 @@ static func is_premade_name(card_name: String) -> bool:
 static func find(card_name: String, premade_only := false, player_cards: Variant = null) -> Dictionary:
 	for c in premade():
 		if c.name == card_name:
-			return {"name": c.name, "glyphs": c.glyphs, "pool": "premade"}
+			return _found(c, "premade")
 	if premade_only:
 		return {}
 	for c in (player_cards if player_cards != null else player()):
 		if c.name == card_name:
-			return {"name": c.name, "glyphs": c.glyphs, "pool": "player"}
+			return _found(c, "player")
 	return {}
 
 
-## The card names a card capsules by a fixed name: the String (text) or Value (number) right
-## below each Capsule. Names read from the board (String "name of") are not fixed: skipped.
-static func capsule_names(glyphs: Array) -> Array[String]:
+static func _found(c: Dictionary, pool: String) -> Dictionary:
+	var out := {"name": c.name, "glyphs": c.get("glyphs", []), "pool": pool}
+	for k in CardFrames.FIELDS:
+		if c.has(k):
+			out[k] = c[k]
+	return out
+
+
+## The card names a node list capsules by a fixed name: the String (text) or Value (number)
+## right below each Capsule. Names read from the board (String "name of") are not fixed:
+## skipped. id = "summonunit" gives the unit cards it summons by name instead (their name is
+## their first input too). For a whole card (every graph) see CardFrames.capsule_names.
+static func capsule_names(glyphs: Array, id := "capsule") -> Array[String]:
 	var out: Array[String] = []
 	for i in glyphs.size():
-		if glyphs[i].get("id") == "capsule":
+		if glyphs[i].get("id") == id:
 			var nm := fixed_name(glyphs, i)
 			if nm != "" and not out.has(nm):
 				out.append(nm)
 	return out
 
 
-## The fixed name capsule i calls, or "" when the name comes from the board or is missing.
+## The fixed name capsule (or Summon unit) i calls, or "" when the name comes from the board or is missing.
 static func fixed_name(glyphs: Array, i: int) -> String:
 	if i + 1 >= glyphs.size():
 		return ""
@@ -72,13 +87,13 @@ static func fixed_name(glyphs: Array, i: int) -> String:
 	return ""
 
 
-## Does the card (card_name, glyphs) end up capsuling itself through fixed names? Every loop
+## Does the card (card_name, what) end up capsuling itself through fixed names? Every loop
 ## that a new card makes passes through that card, so checking the card being saved catches
-## them all.
-static func reaches_self(card_name: String, glyphs: Array, player_cards: Variant = null) -> bool:
+## them all. what = the card (every graph is looked at) or just a node list.
+static func reaches_self(card_name: String, what: Variant, player_cards: Variant = null) -> bool:
 	if card_name == "":
 		return false
-	var todo: Array[String] = capsule_names(glyphs)
+	var todo: Array[String] = CardFrames.capsule_names(what) if what is Dictionary else capsule_names(what)
 	var seen := {}
 	while not todo.is_empty():
 		var nm: String = todo.pop_back()
@@ -89,12 +104,12 @@ static func reaches_self(card_name: String, glyphs: Array, player_cards: Variant
 		seen[nm] = true
 		var c := find(nm, false, player_cards)
 		if not c.is_empty():
-			todo.append_array(capsule_names(c.glyphs))
+			todo.append_array(CardFrames.capsule_names(c))
 	return false
 
 
-## The player cards that `cards` capsule (by fixed name), recursively, that are not in
-## `cards` already. Premade cards are left out: every game has them. Export adds these so a
+## The player cards that `cards` capsule or summon (by fixed name), recursively, that are
+## not in `cards` already. Premade cards are left out: every game has them. Export adds these so a
 ## file works on its own.
 static func dependencies(cards: Array, player_cards: Variant = null) -> Array:
 	var have := {}
@@ -103,7 +118,7 @@ static func dependencies(cards: Array, player_cards: Variant = null) -> Array:
 	var out := []
 	var todo: Array[String] = []
 	for c in cards:
-		todo.append_array(capsule_names(c.glyphs))
+		todo.append_array(CardFrames.card_refs(c))
 	while not todo.is_empty():
 		var nm: String = todo.pop_front()
 		if have.has(nm):
@@ -112,8 +127,10 @@ static func dependencies(cards: Array, player_cards: Variant = null) -> Array:
 		var c := find(nm, false, player_cards)
 		if c.is_empty() or c.pool != "player":
 			continue
-		out.append({"name": c.name, "glyphs": c.glyphs})
-		todo.append_array(capsule_names(c.glyphs))
+		var dep := {"name": c.name, "glyphs": c.glyphs}
+		dep.merge(CardFrames.fields(c))
+		out.append(dep)
+		todo.append_array(CardFrames.card_refs(c))
 	return out
 
 

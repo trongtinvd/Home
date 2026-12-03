@@ -46,7 +46,7 @@ func register() -> void:
 	test("At run time a premade card's capsules only see premade cards", func():
 		SavedCards.save("Opponent", md(3))
 		var gl := card([g("capsule"), g("string", {"mode": "name"}), opp()])  # name from the board: "Opponent"
-		Game.queue = [Game.mk("Premade test", gl, "premade")]
+		Game.queue = [Game.mk("Premade test", gl, "premade", CardFrames.spell("", [], 1))]
 		await Game.rules.play_all()
 		ok(logged("LOG_CAPSULE_PREMADE_ONLY"), "refused")
 		eq(hp("opp"), 100, "nothing ran"))
@@ -71,8 +71,8 @@ func register() -> void:
 		eq(Game.deck.size(), CardPools.premade().size(), "one of each")
 		ok(Game.deck.all(func(c): return c.get("pool") == "premade"), "marked premade"))
 
-	test("Export file version is 2; version 1 files still import", func():
-		eq(JSON.parse_string(SavedCards.cards_to_json([])).version, 2.0, "version 2")
+	test("Export file version is 3; version 1 files still import", func():
+		eq(JSON.parse_string(SavedCards.cards_to_json([])).version, 3.0, "version 3")
 		var old := JSON.stringify({"format": "glyphcast-cards", "version": 1, "cards": [{"name": "Two", "glyphs": card([md(1), md(2)])}]})
 		eq(SavedCards.import_text(old).added, 1, "imported")
 		ok(not legal(SavedCards.load_all()[0].glyphs), "but illegal until rebuilt (two top nodes)"))

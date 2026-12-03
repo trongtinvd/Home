@@ -1,17 +1,21 @@
 class_name Unit
 extends BoardObject
-## A creature on the board. Created by spells (Summon) or spawned by the game stage
-## (Game.reset_board). Drawn by ObjectPiece3D (token top-down, figure in the side view).
-##   (JS: the {name, atk, hp, max, sh} objects in S.board)
+## A creature on the board. Created by spells (Summon, Summon unit, unit cards) or spawned by
+## the game stage (Game.reset_board). Drawn by ObjectPiece3D (token top-down, figure in the
+## side view).   (JS: the {name, atk, hp, max, sh} objects in S.board)
+##
+## HP (2026-12-03): a unit doesn't store its HP. It has max_hp and a damage ledger, one
+## entry per hit, and hp = max_hp − all the damage. So "3 from Fire Ball and 3×2 from Double
+## Fire Ball" stays three separate entries (Inspector groups them by source). There is no
+## healing: RemoveDamage takes entries off the ledger (newest first). See Ledger.
+##   ledger entry = {amount, card_id, card_name, via: [capsule names], entry_id, play_no}
+##     card_name / card_id: the spell-zone entry that was resolving (the source)
+##     via: the capsules it went through (Double Fire Ball -> Fire Ball)
 
-# Each stat has a setter: assigning it (unit.hp -= 3) also emits `changed`.
+# Each stat has a setter: assigning it also emits `changed`.
 var power := 0.0:
 	set(value):
 		power = value
-		changed.emit()
-var hp := 0.0:
-	set(value):
-		hp = value
 		changed.emit()
 var max_hp := 0.0:
 	set(value):
@@ -21,18 +25,47 @@ var shield := 0.0:
 	set(value):
 		shield = value
 		changed.emit()
+## The damage ledger (see above). Change it with take_damage / remove_damage.
+var damage: Array = []
+## hp = max_hp − total damage. Read-only: use take_damage / remove_damage.
+var hp: float:
+	get:
+		return max_hp - Ledger.total(damage)
+
+## Made from a unit card (2026-12-03): the card's name ("Cultist" for "Cultist #2"), the
+## spell-zone entry that summoned it (card_id), its species and its ability instances
+## {kind: "trigger" | "activate" | "passive", def: the ability from the card, source: "base", uses: 0}.
+## Units from the basic Summon node or the stage have card_name "" and nothing else.
+var card_name := ""
+var source_entry := -1
+var types: Array = []
+var abilities: Array = []
 
 
-## Unit.new("Goblin", 3, 6): power 3, 6 HP (max HP = HP).
+## Unit.new("Goblin", 3, 6): power 3, 6 HP.
 func _init(unit_name := "", unit_power := 0.0, unit_hp := 0.0) -> void:
 	super(unit_name)  # run BoardObject._init first (id, name)
 	power = unit_power
-	hp = unit_hp
 	max_hp = unit_hp
 
 
 func kind() -> StringName:
 	return &"unit"
+
+
+## Add a ledger entry. source = {card_id, card_name, via, entry_id, play_no} (Rules fills it).
+func take_damage(amount: float, source: Dictionary = {}) -> void:
+	var entry := source.duplicate()
+	entry["amount"] = amount
+	damage.append(entry)
+	changed.emit()
+
+
+## Take up to `amount` damage off the ledger, newest entries first. Returns how much went.
+func remove_damage(amount: float) -> float:
+	var removed := Ledger.remove(damage, amount)
+	changed.emit()
+	return removed
 
 
 func get_stat(stat: String) -> float:
@@ -46,5 +79,7 @@ func get_stat(stat: String) -> float:
 
 func snapshot() -> Dictionary:
 	var d := super()  # BoardObject's fields, then the stats on top
-	d.merge({"power": power, "hp": hp, "max_hp": max_hp, "shield": shield})
+	d.merge({"power": power, "hp": hp, "max_hp": max_hp, "shield": shield,
+		"damage": damage.duplicate(true), "card_name": card_name, "types": types.duplicate(),
+		"abilities": abilities.duplicate(true)})
 	return d

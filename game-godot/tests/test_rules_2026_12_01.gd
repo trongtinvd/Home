@@ -92,8 +92,8 @@ func register() -> void:
 		ok(not legal([g("summon"), g("auto"), g("string"), g("string", {"text": "3"}), v(1)]), "String as Power is illegal"))
 
 	test("All premade cards are legal (checked as premade)", func():
-		for s in Game.samples():
-			eq(" | ".join(CardCheck.errors(s[1], s[0], "premade")), "", s[0]))
+		for c in CardPools.premade():
+			eq(" | ".join(CardFrames.errors(c, "premade")), "", c.name))
 
 	# --- targets as inputs, Copy target ---
 	test("Executioner: one pick, damage = that creature's HP (Copy target)", func():

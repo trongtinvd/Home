@@ -55,8 +55,7 @@ func show_card(c: Dictionary, number := 0, remove := false, edit := false, doubl
 	%EditButton.visible = edit
 	double_click_enabled = double_click
 	drag_source = drag_source_
-	var n: int = c.glyphs.size()
-	%GlyphCount.text = tr("CARD_GLYPHS_ONE" if n == 1 else "CARD_GLYPHS_MANY").format({"n": n})
+	%GlyphCount.text = summary_text(c)
 	if glyphs_changed:
 		_build_chips()
 
@@ -79,8 +78,64 @@ func set_compact(on: bool) -> void:
 func _build_chips() -> void:
 	for chip in %Chips.get_children():
 		chip.queue_free()
-	for g in card.glyphs:
-		%Chips.add_child(make_chip(g))
+	for chip in frame_chips(card):
+		%Chips.add_child(chip)
+
+
+## The small line under a card's name: "3 glyphs" for a spell, "Unit · ⚔ 2 ♥ 3" for a unit
+## card (numbers when its graphs are single Values), plus "HP 2/3" while it waits on the
+## spell zone (its HP for the counter mechanic, 2026-12-03).
+static func summary_text(c: Dictionary) -> String:
+	var text: String
+	if CardFrames.is_unit(c):
+		text = TranslationServer.translate("CARD_UNIT_SUMMARY").format(
+				{"power": _graph_text(c.get("power", [])), "hp": _graph_text(c.get("hp", []))})
+	else:
+		var n: int = c.glyphs.size()
+		text = TranslationServer.translate("CARD_GLYPHS_ONE" if n == 1 else "CARD_GLYPHS_MANY").format({"n": n})
+	if c.has("max_hp"):
+		text += " · " + TranslationServer.translate("CARD_SPELL_HP").format({
+				"hp": Glyphs.num_text(Targets.spell_stat(c, "hp")), "max": Glyphs.num_text(float(c.max_hp))})
+	return text
+
+
+## A stat graph as short text: "3" for a single Value 3, "?" for anything worked out in play.
+static func _graph_text(list: Array) -> String:
+	if list.size() == 1 and list[0].id == "value" and list[0].p.get("mode") == "num":
+		return Glyphs.num_text(list[0].p.get("num", 0))
+	return "?" if not list.is_empty() else "–"
+
+
+## The chips of a card: one per glyph for a spell; for a unit card its species and one chip
+## per ability (2026-12-03).
+static func frame_chips(c: Dictionary) -> Array:
+	var out := []
+	if not CardFrames.is_unit(c):
+		for g in c.get("glyphs", []):
+			out.append(make_chip(g))
+		return out
+	for t in c.get("types", []):
+		var chip := Label.new()
+		chip.text = str(t)
+		chip.theme_type_variation = &"ChipValue"
+		chip.mouse_filter = Control.MOUSE_FILTER_PASS
+		out.append(chip)
+	for kind in [["triggers", "trigger"], ["activate", "activate"], ["passive", "passive"]]:
+		for a in c.get(kind[0], []):
+			var chip := Label.new()
+			chip.text = TranslationServer.translate("CHIP_" + kind[1].to_upper())
+			chip.tooltip_text = CardFrames.ability_text(kind[1], a)
+			chip.theme_type_variation = &"ChipEffect"
+			chip.mouse_filter = Control.MOUSE_FILTER_PASS
+			out.append(chip)
+	return out
+
+
+## Marks while a target is picked: 0 none, 1 can be picked (yellow), 2 can't (dimmed).
+## Spells on the spell zone can be targets (2026-12-03).
+func set_target_mark(mode: int) -> void:
+	self_modulate = Color(1.0, 0.92, 0.45) if mode == 1 else Color.WHITE
+	modulate.a = 0.4 if mode == 2 else (0.5 if pending else 1.0)
 
 
 ## A chip for one glyph. Also used by the stack bar (main.gd), which lights chips up with

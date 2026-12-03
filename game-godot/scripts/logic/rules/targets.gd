@@ -7,10 +7,12 @@ extends RefCounted
 ##   Zone         a tile (Summon wants one)
 ##   BoardObject  something on a zone, also an object attached to another (a sword on a unit)
 ##   Player       "me" or "opp"
+##   a spell      a card waiting on the spell zone (a Dictionary, see Game.queue; 2026-12-03):
+##                it has HP, so Magic damage can hit it (the counter mechanic)
 ##   null         no target
 ##
 ## The UI never holds these live objects. It talks about targets with KEYS (strings):
-## "zone:2:3", "obj:17", "player:me". key() and from_key() convert.
+## "zone:2:3", "obj:17", "player:me", "spell:12" (a card_id). key() and from_key() convert.
 
 var game: Node  # the Game autoload (passed in, so tests could use another Game)
 
@@ -29,7 +31,14 @@ func side_of(t: Variant) -> String:
 		return "me" if t.is_mine() else "opp"
 	if t is BoardObject:
 		return t.side()
+	if is_spell(t):
+		return t.get("caster_side", "me")
 	return ""
+
+
+## Is t a spell waiting on the spell zone?
+static func is_spell(t: Variant) -> bool:
+	return t is Dictionary and t.has("card_id")
 
 
 ## Does target t fit filter f = {side, kind}?  (JS: matchType)
@@ -38,7 +47,8 @@ func side_of(t: Variant) -> String:
 ##   unit      a Unit or a Player
 ##   empty     a Zone without units (other objects, like fire, may lie there)
 ##   zone      any Zone
-##   any       anything: zone, object or player
+##   spell     a spell on the spell zone
+##   any       anything: zone, object, player or spell
 func matches(t: Variant, f: Dictionary) -> bool:
 	if t == null:
 		return false
@@ -51,17 +61,21 @@ func matches(t: Variant, f: Dictionary) -> bool:
 		"unit": return t is Unit or t is Player
 		"empty": return t is Zone and not t.has_unit()
 		"zone": return t is Zone
+		"spell": return is_spell(t)
 		"any": return true
 	return false
 
 
-## Every target on the field that fits f: zones, objects (attachments included), players.  (JS: candidates)
+## Every target on the field that fits f: zones, objects (attachments included), players and
+## the spells waiting on the spell zone (top one first).  (JS: candidates)
 func candidates(f: Dictionary) -> Array:
 	var all: Array = []
 	all.append_array(game.board.zones())
 	all.append_array(game.board.all_objects())
 	all.append(game.players.opp)
 	all.append(game.players.me)
+	for i in range(game.queue.size() - 1, -1, -1):
+		all.append(game.queue[i])
 	return all.filter(func(t): return matches(t, f))
 
 
@@ -74,6 +88,8 @@ func key(t: Variant) -> String:
 		return "obj:%d" % t.object_id
 	if t is Player:
 		return "player:" + t.who
+	if is_spell(t):
+		return "spell:%d" % t.card_id
 	return ""
 
 
@@ -89,6 +105,10 @@ func from_key(k: String) -> Variant:
 					return o
 		"player":
 			return game.players.get(parts[1])
+		"spell":
+			for c in game.queue:
+				if c.card_id == int(parts[1]):
+					return c
 	return null
 
 
@@ -102,6 +122,8 @@ func describe(t: Variant) -> String:
 		return tr("TARGET_YOU" if t.who == "me" else "TARGET_OPPONENT")
 	if t is Zone:
 		return tr("TARGET_ZONE").format({"row": tr(game.NAMES[t.row]).to_lower(), "n": t.col + 1})
+	if is_spell(t):
+		return tr("TARGET_SPELL").format({"name": t.name})
 	return t.name
 
 
@@ -112,7 +134,7 @@ func name_of(t: Variant) -> String:
 	if t is Zone:
 		var u: Unit = t.first_unit()
 		return u.name if u else ""
-	if t is BoardObject:
+	if t is BoardObject or is_spell(t):
 		return t.name
 	return ""
 
@@ -124,6 +146,16 @@ func read_stat(t: Variant, stat: String) -> float:
 		return u.get_stat(stat) if u else 0.0
 	if t is Player or t is BoardObject:
 		return t.get_stat(stat)
+	if is_spell(t):
+		return spell_stat(t, stat)
+	return 0.0
+
+
+## HP / max HP of a spell on the spell zone (it has no power or shield).
+static func spell_stat(c: Dictionary, stat: String) -> float:
+	match stat:
+		"hp": return float(c.get("max_hp", 0)) - Ledger.total(c.get("damage", []))
+		"maxhp": return float(c.get("max_hp", 0))
 	return 0.0
 
 

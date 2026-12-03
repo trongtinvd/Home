@@ -24,8 +24,10 @@ signal drop_requested(data: Dictionary, at_index: int)
 const PANEL_VARIATIONS := {"effect": &"ChainNodeEffect", "logic": &"ChainNodeEffect", "target": &"ChainNodeTarget", "value": &"ChainNodeValue"}
 const NAME_VARIATIONS := {"effect": &"ChainNameEffect", "logic": &"ChainNameEffect", "target": &"ChainNameTarget", "value": &"ChainNameValue"}
 
-## Position of this node on the card (0 = first).
+## Position of this node in its graph (0 = first).
 var index := -1
+## The GraphEditor this row belongs to (a row can be dragged into another graph).
+var graph_id := 0
 ## The node shown: {id, p}. The SAME Dictionary as in the designer's list, so editing p
 ## here edits the card directly (like the web version's g.p[k] = ...).
 var glyph: Dictionary
@@ -161,7 +163,7 @@ func _clear(container: Node) -> void:
 ## Start moving this node. The data says which node; the designer moves it on drop.
 func _get_handle_drag_data(_at: Vector2) -> Variant:
 	set_drag_preview(make_drag_preview(glyph.id))
-	return {"type": "chain", "index": index}
+	return {"type": "chain", "index": index, "graph": graph_id}
 
 
 ## A small colored box with the node's name, following the mouse during a drag.

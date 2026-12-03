@@ -19,11 +19,11 @@ extends Node
 ## A plain Node added by main.gd, which hands it its controls (setup), like CardDesigner.
 
 ## To hand (where = "hand") or To deck (where = "deck") on a saved card.
-signal add_requested(where: String, card_name: String, glyphs: Array)
+signal add_requested(where: String, card_name: String, glyphs: Array, frame: Dictionary)
 ## Edit on a saved card (or a copy of a premade card).
 signal edit_requested(card: Dictionary)
 ## To hand / To deck on a premade card (main.gd makes it with pool "premade").
-signal premade_add_requested(where: String, card_name: String, glyphs: Array)
+signal premade_add_requested(where: String, card_name: String, glyphs: Array, frame: Dictionary)
 
 const RowScene := preload("res://scenes/saved/saved_card_row.tscn")
 
@@ -64,10 +64,10 @@ func setup_premade(list: Container) -> void:
 		var row: SavedCardRow = RowScene.instantiate()
 		list.add_child(row)
 		row.show_card(c, -1, "premade")
-		row.to_hand_pressed.connect(func(x): premade_add_requested.emit("hand", x.name, Glyphs.clone(x.glyphs)))
-		row.to_deck_pressed.connect(func(x): premade_add_requested.emit("deck", x.name, Glyphs.clone(x.glyphs)))
+		row.to_hand_pressed.connect(func(x): premade_add_requested.emit("hand", x.name, Glyphs.clone(x.glyphs), CardFrames.fields(x)))
+		row.to_deck_pressed.connect(func(x): premade_add_requested.emit("deck", x.name, Glyphs.clone(x.glyphs), CardFrames.fields(x)))
 		# Edit = a copy under a free name: the premade name can't be saved by the player.
-		row.edit_pressed.connect(func(x): edit_requested.emit({"name": copy_name(x.name), "glyphs": Glyphs.clone(x.glyphs)}))
+		row.edit_pressed.connect(func(x): edit_requested.emit(_copy_of(x)))
 
 
 ## "Fire Bolt copy", "Fire Bolt copy 2"... the first name no pool uses.
@@ -93,12 +93,19 @@ func render() -> void:
 		var row: SavedCardRow = RowScene.instantiate()
 		_list.add_child(row)
 		row.show_card(cards[i], i, "player")
-		row.to_hand_pressed.connect(func(c): add_requested.emit("hand", c.name, Glyphs.clone(c.glyphs)))
-		row.to_deck_pressed.connect(func(c): add_requested.emit("deck", c.name, Glyphs.clone(c.glyphs)))
+		row.to_hand_pressed.connect(func(c): add_requested.emit("hand", c.name, Glyphs.clone(c.glyphs), CardFrames.fields(c)))
+		row.to_deck_pressed.connect(func(c): add_requested.emit("deck", c.name, Glyphs.clone(c.glyphs), CardFrames.fields(c)))
 		row.export_pressed.connect(func(c): export_cards([c], SavedCards.file_safe(c.name)))
 		row.edit_pressed.connect(func(c): edit_requested.emit(c))
 		# Deferred: render() frees the row that is still sending the signal.
 		row.delete_pressed.connect(delete, CONNECT_DEFERRED)
+
+
+## A premade card as a new card for the designer: "<name> copy", every graph copied.
+func _copy_of(c: Dictionary) -> Dictionary:
+	var out := {"name": copy_name(c.name), "glyphs": Glyphs.clone(c.glyphs)}
+	out.merge(CardFrames.fields(c))
+	return out
 
 
 # ---------- buttons ----------
@@ -112,11 +119,11 @@ func save_current() -> void:
 	var card_name: String = c.name
 	if card_name == "":
 		card_name = CardPools.default_name()  # "Card N": the first N no pool uses
-	var refused := SavedCards.check_save(card_name, c.glyphs)
+	var refused := SavedCards.check_save(card_name, c)
 	if refused:
 		Game.game_log("LOG_SAVE_REFUSED", "hit", {"card": card_name, "reason": tr(refused)})
 		return
-	if SavedCards.save(card_name, c.glyphs):
+	if SavedCards.save(card_name, c.glyphs, c):
 		Game.game_log("LOG_SAVED", "sys", {"card": card_name})
 	else:
 		Game.game_log("LOG_SAVE_FAILED", "hit")

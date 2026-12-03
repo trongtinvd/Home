@@ -139,7 +139,7 @@ CAT_TARGET,Targets
 CAT_VALUE,Values
 GLYPH_UNKNOWN,(unknown node)
 GLYPH_SUMMON,Summon
-GLYPH_SUMMON_DESC,"Summon(Zone, Name, Power, HP). Creates a creature on the Zone target. Fails if there is no target or it is not an empty zone (a player, or a zone with a creature). Power and HP are rounded down; with 0 or less HP it enters and dies at once."
+GLYPH_SUMMON_DESC,"Summon(Zone, Name, Power, HP). The basic summon: creates a creature with no species or abilities on the Zone target. Fails if there is no target or it is not an empty zone (a player, or a zone with a creature). Power and HP are rounded down; with 0 or less HP it enters and dies at once. For a unit from a unit card use Summon unit."
 GLYPH_MAGICDMG,Magic damage
 GLYPH_MAGICDMG_DESC,"Magic damage(Target, Damage). Deals Damage (rounded down) to the target. Gives 1 (success) or 0 (fail: no target, or an empty zone). 0 damage still counts as a success."
 GLYPH_THEN,Then
@@ -330,7 +330,7 @@ INSPECT_TYPE_OBJECT,Object ({kind})
 INSPECT_UNIT_STATS,⚔ {power}   ♥ {hp}/{max}   🛡 {shield}
 CARD_FRAME,Card frame
 FRAME_SIMPLE_SPELL,Simple spell
-FRAME_TOOLTIP,More card frames (creature...) come later.
+FRAME_TOOLTIP,"Spell: an effect and its HP. Unit: a card that summons a unit (power, HP, species, abilities)."
 OTHER_TAB_SAVED,Saved cards
 OTHER_TAB_TESTS,Tests
 OTHER_TAB_SETTINGS,Settings
@@ -427,3 +427,100 @@ PREMADE_TITLE,Premade cards
 PREMADE_EDIT_TOOLTIP,Load a copy into the card builder (under a new name).
 CARD_COPY_NAME,{card} copy
 CARD_COPY_NAME_N,{card} copy {n}
+FRAME_UNIT,Unit
+GLYPH_SUMMONUNIT,Summon unit
+GLYPH_SUMMONUNIT_DESC,"Summon unit(Card name, Zone). Summons the unit of a unit card (premade or saved): its Power, HP, species and abilities. The Zone must be a free zone of the caster's front row; otherwise it fails. The second unit made from the same card is named ""<name> #2"", and so on."
+GLYPH_REMOVEDMG,Remove damage
+GLYPH_REMOVEDMG_DESC,"Remove damage(Target, Amount). Takes damage off a unit or a spell on the spell zone, newest hits first. There is no healing: players use Gain life."
+GLYPH_GAINLIFE,Gain life
+GLYPH_GAINLIFE_DESC,"Gain life(Player, Amount). A player gains HP (there is no maximum). Fails on anything that is not a player."
+GLYPH_ISTYPE,Is type
+GLYPH_ISTYPE_DESC,"Is type(Of, Species). 1 if the unit is that species or descends from it (a dog is a Mammalia, a dog is a wolf), else 0. Names and common names both work."
+ARG_UNIT_CARD,Unit card
+ARG_AMOUNT,Amount
+ARG_PLAYER,Player
+ARG_SPECIES,Species
+OPT_KIND_SPELL,Spell on the spell zone
+KIND_SPELL,spell
+TARGET_SPELL,the spell {name}
+UNIT_NUMBERED,{name} #{n}
+LOG_SUMMON_ZONE_TAKEN,"{card}: its zone is not free any more, the summon fails."
+LOG_SUMMON_NO_ZONE_FREE,"{card}: no free zone on the front row, the summon fails."
+LOG_SUMMON_NOT_FRONT,Summon unit fails: {target} is not a free zone of the front row.
+LOG_SUMMON_UNIT_NOT_FOUND,"Summon unit: there is no unit card named ""{card}"", it fails."
+LOG_SUMMON_NOT_UNIT,"Summon unit: ""{card}"" is not a unit card, it fails."
+LOG_CAPSULE_UNIT,"Capsule: ""{card}"" is a unit card (use Summon unit), so it gives 0."
+LOG_SPELL_TAKES_DAMAGE,The spell {card} takes {n} damage.
+LOG_SPELL_COUNTERED,{card} is countered: it leaves the spell zone without resolving.
+LOG_DAMAGE_REMOVED,{n} damage removed from {name}.
+LOG_RD_PLAYER,Remove damage fizzles: players have no damage to remove (use Gain life).
+LOG_GL_NOT_PLAYER,Gain life fizzles: {target} is not a player.
+LOG_YOU_GAIN,You gain {n} life.
+LOG_OPP_GAINS,Opponent gains {n} life.
+LOG_ISTYPE,Is type: {target} is {species}? {v}
+LOG_NO_FRONT_ZONE,"{card}: no free zone on your front row, it can't be played."
+LOG_PLAY_CANCELLED,{card} stays in your hand.
+CHECK_EFFECT_IN_VALUE,"Abilities can't run here: this graph only works out a number (HP, Power or a condition)."
+CHECK_PICK_IN_VALUE,"Nothing asks the player in this graph: a Target picks at random, Choose gives 0."
+CHECK_CAPSULE_UNIT,"""{card}"" is a unit card: summon it with Summon unit instead."
+CHECK_SUMMON_NOT_FOUND,"There is no premade or saved card named ""{card}""."
+CHECK_SUMMON_NOT_UNIT,"""{card}"" is not a unit card."
+CHECK_SECTION_LINE,{section}: {text}
+CHECK_NEEDS_HP,needs HP: add a Value (or any number node).
+CHECK_SECTION_EMPTY,empty: add a node.
+CHECK_UNKNOWN_SPECIES,"""{type}"" is not a known species (allowed, but Is type will never match it)."
+SECTION_SPELL_HP,Spell HP
+SECTION_EFFECT,Effect
+SECTION_POWER,Power
+SECTION_UNIT_HP,HP (also its HP as a spell)
+SECTION_TYPES,Types (species)
+SECTION_TRIGGERS,Triggered
+SECTION_ACTIVATE,Activated
+SECTION_PASSIVES,Passive
+SECTION_TRIGGER,Trigger {n}
+SECTION_TRIGGER_HP,Trigger {n} · HP
+SECTION_TRIGGER_CONDITION,Trigger {n} · Condition
+SECTION_TRIGGER_EFFECT,Trigger {n} · Effect
+SECTION_ACTIVATED,Activated {n}
+SECTION_ACTIVATED_HP,Activated {n} · HP
+SECTION_ACTIVATED_CONDITION,Activated {n} · Condition
+SECTION_ACTIVATED_EFFECT,Activated {n} · Effect
+SECTION_PASSIVE,Passive {n}
+SECTION_PASSIVE_CONDITION,Passive {n} · Condition
+SECTION_PASSIVE_EFFECT,Passive {n} · Effect
+GRAPH_EMPTY_REQUIRED,Needed: drop or click a node from the palette.
+GRAPH_EMPTY_OPTIONAL,Empty = always.
+BTN_ADD_ABILITY,+ Add
+ABILITY_REMOVE_TOOLTIP,Remove this ability
+ABILITY_NAME_PLACEHOLDER,Ability name
+TRIGGER_WHEN_TOOLTIP,When it triggers
+TRIGGER_SCOPE_TOOLTIP,"Whose event: this unit, an ally, an enemy or anyone"
+TYPE_PLACEHOLDER,Type a species (Enter adds it)
+TYPE_REMOVE_TOOLTIP,Remove
+WHEN_SUMMONED,When summoned
+WHEN_DAMAGED,When damaged
+WHEN_DIED,When it dies
+WHEN_SPELL_PLAYED,When a spell is played
+WHEN_SPELL_RESOLVED,When a spell resolves
+WHEN_COUNTERED,When a spell is countered
+SCOPE_SELF,this unit
+SCOPE_ALLY,an ally
+SCOPE_ENEMY,an enemy
+SCOPE_ANY,anyone
+ABILITY_TRIGGER,{when} ({scope})
+ABILITY_ACTIVATED,"Activate ""{name}"""
+ABILITY_PASSIVE,Passive
+ABILITY_HP,HP {hp}
+ABILITY_IF,if {what}
+ABILITY_NOTHING,does nothing
+CHIP_TRIGGER,⚡ Trigger
+CHIP_ACTIVATE,☝ Activated
+CHIP_PASSIVE,◆ Passive
+CARD_UNIT_SUMMARY,Unit · ⚔ {power} ♥ {hp}
+CARD_SPELL_HP,HP {hp}/{max}
+INSPECT_TYPE_UNIT_CARD,Unit card · {types}
+INSPECT_TYPE_UNIT_OF,Unit · {types}
+INSPECT_SPELL_HP,Spell HP: {hp}
+INSPECT_DAMAGE,Damage taken: {text}
+SOURCE_UNKNOWN,unknown
+GRAVE_UNIT,† {name}

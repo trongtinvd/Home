@@ -30,10 +30,14 @@ func _ready() -> void:
 
 
 ## Do a player action now, or after the animations if something is still playing.
+## (2026-12-03) pending_changed only when the action really has to wait: an action that runs
+## at once would otherwise make main.gd draw its preview, then a redraw that removes it again,
+## then the real state (three redraws per click, the stutter when Draw is clicked fast).
 func do(action: Dictionary) -> void:
 	_actions.append(action)
-	pending_changed.emit()
 	_pump()
+	if _actions.has(action):
+		pending_changed.emit()
 
 
 ## The actions still waiting to run, oldest first.
@@ -67,6 +71,7 @@ func _pump() -> void:
 	if _pumping:
 		return
 	_pumping = true
+	var ran := false
 	while _timer.is_stopped():
 		if not _events.is_empty():
 			var ev: Dictionary = _events.pop_front()
@@ -79,7 +84,9 @@ func _pump() -> void:
 		elif not _actions.is_empty() and not Game.busy:
 			var action: Dictionary = _actions.pop_front()
 			Game.run_action(action)
-			pending_changed.emit()
+			ran = true  # its events are shown first (next turns of this loop), then pending_changed
 		else:
 			break
 	_pumping = false
+	if ran:
+		pending_changed.emit()

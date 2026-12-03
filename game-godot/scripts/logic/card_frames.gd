@@ -16,7 +16,9 @@ extends RefCounted
 ##            Trigger   = {when, scope, hp, condition, effect}
 ##            Activated = {name, hp, condition, effect}
 ##            Passive   = {condition, effect}   (no HP: passives don't cast spells)
-##            Phase 1: abilities are stored and shown, not run yet.
+##            Triggers run since phase 2 (2026-12-04, Rules.emit), activated abilities since
+##            phase 3 (Game.activate: click the unit); passives in phase 4
+##            (Rules.checkpoint: Stat mod while the condition holds).
 ## A card without "frame" is a spell (cards from before version 3). A spell without "hp"
 ## (a version 2 card) is illegal until it gets one.
 ##
@@ -102,8 +104,9 @@ static func graphs(c: Dictionary) -> Array:
 			if l[0] != "passive":
 				out.append({"key": "%s/%d/hp" % [l[0], i], "label": l[1] + "_HP", "args": args, "glyphs": a.get("hp", []), "mode": "value", "required": true})
 			out.append({"key": "%s/%d/condition" % [l[0], i], "label": l[1] + "_CONDITION", "args": args, "glyphs": a.get("condition", []), "mode": "value", "required": false})
-			# Passive effects will be modifier nodes (phase 4); none exist yet, so an empty one is fine.
-			out.append({"key": "%s/%d/effect" % [l[0], i], "label": l[1] + "_EFFECT", "args": args, "glyphs": a.get("effect", []), "mode": "effect", "required": l[0] != "passive"})
+			# Passive effects (phase 4) are checked in "passive" mode: modifier nodes, no one-shot effects.
+			out.append({"key": "%s/%d/effect" % [l[0], i], "label": l[1] + "_EFFECT", "args": args, "glyphs": a.get("effect", []),
+				"mode": "passive" if l[0] == "passive" else "effect", "required": l[0] != "passive"})
 	return out
 
 
@@ -174,6 +177,39 @@ static func card_refs(c: Dictionary) -> Array[String]:
 	return out
 
 
+## Pure effects that only summon (2026-12-04, the UI's "no free zone" rule).
+const SUMMONS := ["summon", "summonunit"]
+
+
+## Does this card only summon? A unit card does; a spell does when every pure effect in it
+## (Summon, Magic damage, Gain life... as opposed to composite nodes like And, Then, All,
+## Any, If, Choose) is a summon. Capsules with a fixed name are looked into. A spell with no
+## pure effect, or one that capsules a name read from the board, does not "only summon".
+## The UI refuses to put such a card on the spell zone while my front row is full.
+static func summon_only(c: Dictionary) -> bool:
+	if is_unit(c):
+		return true
+	var found := _pure_effects(c.get("glyphs", []), {c.get("name", ""): true})
+	return not found.is_empty() and found.all(func(id): return id in SUMMONS)
+
+
+static func _pure_effects(list: Array, seen: Dictionary) -> Array:
+	var out := []
+	for i in list.size():
+		var id: String = list[i].get("id", "")
+		if Glyphs.category(id) == "effect":
+			out.append(id)
+		elif id == "capsule":
+			var nm := CardPools.fixed_name(list, i)
+			var c := CardPools.find(nm) if nm != "" and not seen.has(nm) else {}
+			if c.is_empty():
+				out.append("?")  # unknown: can't say it only summons
+			else:
+				seen[nm] = true
+				out.append_array(_pure_effects(c.get("glyphs", []), seen))
+	return out
+
+
 ## A short text for an ability on a unit, for the Inspector and the deck list:
 ## "When summoned (self) · HP 1 · if <condition> · Magic damage (...)".
 static func ability_text(kind: String, a: Dictionary) -> String:
@@ -191,6 +227,11 @@ static func ability_text(kind: String, a: Dictionary) -> String:
 		parts.append(_t("ABILITY_IF", {"what": _chain(a.condition)}))
 	parts.append(_chain(a.get("effect", [])) if not a.get("effect", []).is_empty() else _t("ABILITY_NOTHING"))
 	return " · ".join(PackedStringArray(parts))
+
+
+## "When summoned"... for an event key (logs).
+static func when_text(event: String) -> String:
+	return _option(WHEN_OPTIONS, event)
 
 
 static func _chain(list: Array) -> String:

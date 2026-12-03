@@ -35,7 +35,7 @@ func register() -> void:
 		ok(sword.host() == null, "attached to nothing"))
 
 	test("Summon works on a zone with objects but no unit", func():
-		Game.board.place(BoardObject.new("Fire"), 3, 0)
-		await play(sum("Salamander", 1, 1, pick()), [zone_key(3, 0)])
-		var u := unit_at(3, 0)
+		Game.board.place(BoardObject.new("Fire"), 2, 0)
+		await play(sum("Salamander", 1, 1, pick()), [zone_key(2, 0)])
+		var u := unit_at(2, 0)
 		ok(u != null and u.name == "Salamander", "summoned next to the fire"))

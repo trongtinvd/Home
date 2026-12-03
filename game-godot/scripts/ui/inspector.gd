@@ -68,8 +68,7 @@ func show_card(card: Dictionary) -> void:
 			{"hp": " → ".join(PackedStringArray(card.get("hp", []).map(Glyphs.label)))})
 	if card.has("damage") and not card.damage.is_empty():
 		_add_line(tr("INSPECT_DAMAGE").format({"text": Ledger.text(card.damage)}))
-	for g in card.glyphs:
-		_chips.add_child(CardView.make_chip(g))
+	for g in card.glyphs:  # the chips came from frame_chips above: one line per glyph here
 		var line := Label.new()
 		line.text = tr("INSPECT_GLYPH_LINE").format({"label": Glyphs.label(g), "text": tr(Glyphs.description(g.id))})
 		line.theme_type_variation = &"InspectLine"
@@ -94,6 +93,11 @@ func show_object(d: Dictionary) -> void:
 				"max": Glyphs.num_text(d.max_hp), "shield": Glyphs.num_text(d.shield)})
 		for a in d.get("abilities", []):
 			_add_line(CardFrames.ability_text(a.kind, a.def))
+		var bonus: Dictionary = d.get("bonus", {})
+		if float(bonus.get("power", 0.0)) != 0.0 or float(bonus.get("maxhp", 0.0)) != 0.0:  # phase 4
+			_add_line(tr("INSPECT_PASSIVE_BONUS").format({
+					"power": _signed(bonus.get("power", 0.0)), "base_power": Glyphs.num_text(d.get("base_power", 0.0)),
+					"hp": _signed(bonus.get("maxhp", 0.0)), "base_hp": Glyphs.num_text(d.get("base_max_hp", 0.0))}))
 		if not d.get("damage", []).is_empty():
 			_add_line(tr("INSPECT_DAMAGE").format({"text": Ledger.text(d.damage)}))
 	else:
@@ -104,6 +108,12 @@ func show_object(d: Dictionary) -> void:
 		line.text = tr("ATTACHMENT").format({"name": a.name})
 		line.theme_type_variation = &"InspectLine"
 		_lines.add_child(line)
+
+
+## "+1", "−2", "+0" for a passive bonus.
+func _signed(x: Variant) -> String:
+	var v := float(x)
+	return ("+" if v >= 0 else "−") + Glyphs.num_text(absf(v))
 
 
 func _add_line(text: String) -> void:

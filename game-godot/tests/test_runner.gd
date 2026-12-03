@@ -30,6 +30,9 @@ const SUITES := [
 	"res://tests/test_capsules.gd",
 	"res://tests/test_pools.gd",
 	"res://tests/test_frames.gd",
+	"res://tests/test_triggers.gd",
+	"res://tests/test_activate.gd",
+	"res://tests/test_passive.gd",
 ]
 ## Where the saved-card tests write (not your real saved cards).
 const SCRATCH_SAVED := "user://test_saved_cards.json"
@@ -90,6 +93,8 @@ func _put_game_aside() -> Dictionary:
 		"board": Game.board, "players": Game.players, "hand": Game.hand, "queue": Game.queue,
 		"gy": Game.gy, "deck": Game.deck, "play_no": Game.play_no,
 		"over": Game.over, "busy": Game.busy, "demo": Game.demo_attachments,
+		"unit_counts": Game.unit_counts, "history": Game.history, "pending_triggers": Game.pending_triggers,
+		"bindings": Game.bindings, "turn_player": Game.turn_player,
 		"saved_path": SavedCards.path,
 	}
 	Game.mute_events = true
@@ -109,7 +114,9 @@ func _fresh_game() -> void:
 	Settings.overrides.clear()
 	Game.test_log.clear()
 	Game.test_log_keys.clear()
-	Game.reset_board()  # the sample creatures, new players, over / busy off
+	Game.test_sorts = []
+	Game.turn_player = "me"
+	Game.reset_board()  # the sample creatures, new players, over / busy off, no triggers waiting
 	DirAccess.remove_absolute(SCRATCH_SAVED)  # no saved cards
 	SavedCards.forget_cache()
 
@@ -118,11 +125,13 @@ func _bring_game_back(keep: Dictionary) -> void:
 	DirAccess.remove_absolute(SCRATCH_SAVED)
 	SavedCards.forget_cache()
 	Settings.overrides.clear()
-	for k in ["board", "players", "hand", "queue", "gy", "deck", "play_no", "over", "busy"]:
+	for k in ["board", "players", "hand", "queue", "gy", "deck", "play_no", "over", "busy",
+			"unit_counts", "history", "pending_triggers", "bindings", "turn_player"]:
 		Game.set(k, keep[k])
 	Game.demo_attachments = keep.demo
 	SavedCards.path = keep.saved_path
 	Game.test_picks = null
+	Game.test_sorts = []
 	Game.log_mute = false
 	Game.mute_events = false
 	Game.test_log.clear()

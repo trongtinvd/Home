@@ -15,7 +15,13 @@ extends RefCounted
 ## mode (2026-12-03, card frames): "effect" = a spell's or ability's effect (as above);
 ## "value" = an HP / Power / condition graph (CardFrames): it must give a number, so
 ## abilities (Summon, Magic damage...) are errors anywhere in it, a value on top is normal,
-## and a Target (manual) only warns: these graphs never ask the player, it picks at random.
+## and a Target (manual) or a Choose is an error too (2026-12-04): these graphs never ask the
+## player. (Auto target is fine: it picks at random anyway.)
+##
+## "passive" (phase 4, 2026-12-04) = a unit's passive effect: modifier nodes (Stat mod),
+## logic nodes, targets and values. One-shot effects (Summon, Magic damage...) are errors
+## there, and so are Target (manual) and Choose (passives never ask the player). Stat mod is
+## an error in every other mode. All units (a group of units) only fits Stat mod's Target.
 ##
 ## card_name / pool (optional) turn on the card-pool checks: capsule targets must exist,
 ## premade cards may only capsule premade cards, a card may not capsule itself (a loop), and
@@ -47,10 +53,27 @@ static func analyze(list: Array, card_name := "", pool := "", mode := "effect") 
 		i = _take_args(list, out, i, 1)
 	if mode == "value":
 		for k in list.size():
-			if Glyphs.category(list[k].id) == "effect":
+			if Glyphs.category(list[k].id) in ["effect", "passive"]:
 				out[k].err.append(_t("CHECK_EFFECT_IN_VALUE"))
 			elif list[k].id == "manual" or list[k].id == "choose":
-				out[k].warn.append(_t("CHECK_PICK_IN_VALUE"))
+				out[k].err.append(_t("CHECK_PICK_IN_VALUE"))
+	elif mode == "passive":
+		for k in list.size():
+			if Glyphs.category(list[k].id) == "effect":
+				out[k].err.append(_t("CHECK_EFFECT_IN_PASSIVE"))
+			elif list[k].id == "manual" or list[k].id == "choose":
+				out[k].err.append(_t("CHECK_PICK_IN_PASSIVE"))
+			elif list[k].id == "subject":
+				out[k].warn.append(_t("CHECK_SUBJECT_IN_PASSIVE"))
+	else:
+		for k in list.size():
+			if Glyphs.category(list[k].id) == "passive":
+				out[k].err.append(_t("CHECK_MODIFIER_OUTSIDE_PASSIVE"))
+	# All units (a group): only as Stat mod's Target
+	for k in list.size():
+		if list[k].id == "allunits" and not range(k).any(
+				func(j): return list[j].id == "statmod" and CardPools.input_at(list, j, 0) == k):
+			out[k].err.append(_t("CHECK_GROUP_ONLY_STATMOD"))
 	# Copy target needs a target picked before it on the card
 	for k in list.size():
 		if list[k].id == "copyt" and not list.slice(0, k).any(
@@ -96,7 +119,7 @@ static func _take_args(list: Array, out: Array, k: int, depth: int) -> int:
 	for n in args.size():
 		var at := j
 		j = _take(list, out, j, depth, args[n][0], args[n][1], k)
-		if g.id == "summon" and n == 0 and j > at:
+		if (g.id == "summon" or g.id == "summonunit") and n == 0 and j > at:
 			_summon_warn(list, out, k, at)
 	return j
 
@@ -158,8 +181,8 @@ static func _capsule_check(list: Array, out: Array, k: int, card_name: String, p
 
 # Summon unit k: its card name (when fixed) must be a unit card that exists.
 static func _summon_unit_check(list: Array, out: Array, k: int, pool: String) -> void:
-	if k + 1 >= list.size() or not Glyphs.fits("str", list[k + 1].id):
-		return
+	if CardPools.input_at(list, k, 1) < 0:
+		return  # missing name: _take already reported it
 	var nm := CardPools.fixed_name(list, k)
 	if nm == "":
 		out[k].warn.append(_t("CHECK_CAPSULE_FROM_BOARD"))

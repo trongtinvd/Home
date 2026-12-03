@@ -61,9 +61,10 @@ static func _found(c: Dictionary, pool: String) -> Dictionary:
 
 
 ## The card names a node list capsules by a fixed name: the String (text) or Value (number)
-## right below each Capsule. Names read from the board (String "name of") are not fixed:
+## given as each Capsule's name. Names read from the board (String "name of") are not fixed:
 ## skipped. id = "summonunit" gives the unit cards it summons by name instead (their name is
-## their first input too). For a whole card (every graph) see CardFrames.capsule_names.
+## Summon unit's second input, after the zone). For a whole card (every graph) see
+## CardFrames.capsule_names.
 static func capsule_names(glyphs: Array, id := "capsule") -> Array[String]:
 	var out: Array[String] = []
 	for i in glyphs.size():
@@ -74,17 +75,46 @@ static func capsule_names(glyphs: Array, id := "capsule") -> Array[String]:
 	return out
 
 
+## Which input of node `id` holds the card name: Capsule(Card), Summon unit(Zone, Card).
+static func name_input(id: String) -> int:
+	return 1 if id == "summonunit" else 0
+
+
 ## The fixed name capsule (or Summon unit) i calls, or "" when the name comes from the board or is missing.
 static func fixed_name(glyphs: Array, i: int) -> String:
-	if i + 1 >= glyphs.size():
+	var at := input_at(glyphs, i, name_input(glyphs[i].get("id", "")))
+	if at < 0:
 		return ""
-	var a: Dictionary = glyphs[i + 1]
+	var a: Dictionary = glyphs[at]
 	var p: Dictionary = a.get("p", {})
 	if a.get("id") == "string" and p.get("mode") == "text":
 		return str(p.get("text", "")).strip_edges()
 	if a.get("id") == "value" and p.get("mode") == "num":
 		return Glyphs.num_text(p.get("num", 0))
 	return ""
+
+
+## Index of the node that fills input n of node i (inputs are the subtrees right below it,
+## in order), or -1 when that input is missing.
+static func input_at(glyphs: Array, i: int, n: int) -> int:
+	var args: Array = Glyphs.args_of(glyphs[i])
+	var j := i + 1
+	for k in args.size():
+		var here := j < glyphs.size() and Glyphs.fits(args[k][0], glyphs[j].get("id", ""))
+		if k == n:
+			return j if here else -1
+		if here:
+			j = subtree_end(glyphs, j)
+	return -1
+
+
+## Index right after node i and all its inputs.
+static func subtree_end(glyphs: Array, i: int) -> int:
+	var j := i + 1
+	for a in Glyphs.args_of(glyphs[i]):
+		if j < glyphs.size() and Glyphs.fits(a[0], glyphs[j].get("id", "")):
+			j = subtree_end(glyphs, j)
+	return j
 
 
 ## Does the card (card_name, what) end up capsuling itself through fixed names? Every loop

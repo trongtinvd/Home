@@ -16,8 +16,8 @@ func unit_card(card_name: String, power := 2.0, hp_ := 3.0, types := [], trigger
 	return Game.mk_card(CardFrames.unit(card_name, power, hp_, types, triggers, activate))
 
 
-## Put cards on the spell zone through the hand, like the player does (HP worked out,
-## unit cards pick their zone from `picks`).
+## Put cards on the spell zone through the hand, like the player does (HP worked out; since
+## 2026-12-04 unit cards pick their zone when they resolve, so `picks` is for triggers' sorts).
 func cast(cards: Array, picks: Array = []) -> void:
 	Game.test_picks = picks.duplicate()
 	for c in cards:
@@ -43,7 +43,7 @@ func in_gy(card_name: String) -> bool:
 
 
 func summon_unit(card_name: String, zone: Variant = null) -> Array:
-	return card([g("summonunit"), g("string", {"text": card_name}), zone if zone != null else auto("mine", "empty")])
+	return card([g("summonunit"), zone if zone != null else auto("mine", "empty"), g("string", {"text": card_name})])
 
 
 func register() -> void:
@@ -56,6 +56,13 @@ func register() -> void:
 		eq(Targets.spell_stat(a, "hp"), 2.0, "no damage yet")
 		Game.queue_to_hand(a)
 		ok(not a.has("max_hp"), "back in the hand: no spell-zone fields"))
+
+	test("The spell zone has no size limit (2026-12-03: the old limit of 8 is gone)", func():
+		var many := []
+		for i in 12:
+			many.append(spell("Bolt %d" % i, md(1)))
+		await cast(many)
+		eq(Game.queue.size(), 12, "12 spells wait on the spell zone"))
 
 	test("A response that brings a spell to 0 HP counters it: no effect, card to the graveyard", func():
 		var a := spell("Bolt", md(5), 3)
@@ -104,11 +111,14 @@ func register() -> void:
 		await resolve()
 		eq(hp("opp"), 100, "fizzled"))
 
-	test("Spell HP graphs: no abilities allowed, a Target picks at random without asking", func():
+	test("Spell HP graphs: no abilities, no Target or Choose (2026-12-04); Auto target picks at random", func():
 		ok(any_contains(CardCheck.errors(md(1), "", "", "value"), text("CHECK_EFFECT_IN_VALUE")), "Magic damage in an HP graph")
-		var hp_graph := card([g("value", {"mode": "stat", "stat": "hp"}), g("manual"), ty("enemy", "player")])
-		eq(" | ".join(CardCheck.errors(hp_graph, "", "", "value")), "", "a value graph is legal")
-		ok(any_contains(CardCheck.analyze(hp_graph, "", "", "value")[1].warn, text("CHECK_PICK_IN_VALUE")), "warned")
+		var picked := card([g("value", {"mode": "stat", "stat": "hp"}), g("manual"), ty("enemy", "player")])
+		ok(any_contains(CardCheck.errors(picked, "", "", "value"), text("CHECK_PICK_IN_VALUE")), "Target: illegal")
+		var chosen := card([g("choose"), v(1), v(2)])
+		ok(any_contains(CardCheck.errors(chosen, "", "", "value"), text("CHECK_PICK_IN_VALUE")), "Choose: illegal")
+		var hp_graph := card([g("value", {"mode": "stat", "stat": "hp"}), g("auto"), ty("enemy", "player")])
+		eq(" | ".join(CardCheck.errors(hp_graph, "", "", "value")), "", "Auto target is legal")
 		var a := Game.mk("Big", md(1), "", {"frame": "spell", "hp": hp_graph})
 		Game.test_picks = ["player:me"]  # must not be used
 		Game.hand.append(a)
@@ -118,12 +128,13 @@ func register() -> void:
 		eq(a.max_hp, 100.0, "HP = the opponent's HP"))
 
 	# ---------- unit cards ----------
-	test("A unit card picks a free front-row zone and summons there when it resolves", func():
+	test("A unit card goes on the spell zone without a pick; its zone is picked when it resolves", func():
 		var c := unit_card("Grey Wolf", 2, 3, ["Canis lupus"])
-		await cast([c], [zone_key(2, 0)])
-		eq(c.get("target_zone"), [2, 0], "zone picked when played")
+		await cast([c])
+		eq(Game.queue.size(), 1, "on the spell zone, nothing asked")
+		ok(not c.has("target_zone"), "no zone yet")
 		eq(c.max_hp, 3.0, "its spell HP is the unit's HP")
-		await resolve()
+		await resolve([zone_key(2, 0)])
 		var u := unit_at(2, 0)
 		if not ok(u != null, "summoned"):
 			return
@@ -136,53 +147,59 @@ func register() -> void:
 
 	test("Only free zones of my front row can be picked for a unit card", func():
 		var c := unit_card("Pup")
-		await cast([c], [zone_key(3, 0), zone_key(2, 3), zone_key(1, 1), zone_key(2, 4)])
-		eq(c.get("target_zone"), [2, 4], "back row, Squire's zone and the enemy row refused")
+		await cast([c])
+		await resolve([zone_key(3, 0), zone_key(2, 3), zone_key(1, 1), zone_key(2, 4)])
+		ok(unit_at(2, 4) != null and unit_at(2, 4).name == "Pup", "back row, Squire's zone and the enemy row refused")
 		eq(Game.test_log_keys.count("LOG_NOT_VALID_TARGET"), 3, "three refusals"))
 
-	test("Skipping the zone pick keeps the unit card in the hand", func():
+	test("Skipping the zone pick at resolution: the summon fails, the card goes to the graveyard", func():
 		var c := unit_card("Pup")
-		await cast([c], [SKIP])
-		eq(Game.queue.size(), 0, "not played")
-		eq(Game.hand.size(), 1, "still in the hand"))
+		await cast([c])
+		var before := Game.board.units().size()
+		await resolve([SKIP])
+		eq(Game.board.units().size(), before, "nothing summoned")
+		ok(logged("LOG_SUMMON_NO_ZONE_FREE"), "logged")
+		ok(in_gy("Pup"), "in the graveyard"))
 
-	test("Full front row: a unit card can't be played", func():
+	test("Full front row: the simulator still takes a unit card, it fizzles at resolution", func():
 		for col in Game.COLS:
 			if Game.board.zone(2, col).first_unit() == null:
 				Game.board.place(Unit.new("Wall", 0, 5), 2, col)
 		var c := unit_card("Pup")
 		await cast([c])
-		eq(Game.queue.size(), 0, "not played")
-		ok(logged("LOG_NO_FRONT_ZONE"), "logged"))
+		eq(Game.queue.size(), 1, "on the spell zone (refusing is the UI's job)")
+		await resolve()
+		ok(logged("LOG_SUMMON_NO_ZONE_FREE"), "fizzled")
+		ok(in_gy("Pup"), "in the graveyard"))
 
 	test("A countered unit card summons nothing; damage on it never reaches the unit", func():
 		var c := unit_card("Pup", 2, 3)
-		await cast([c, spell("Snap", snap(3))], [zone_key(2, 0)])
+		await cast([c, spell("Snap", snap(3))])
 		await resolve(["spell:%d" % c.card_id])
 		ok(unit_at(2, 0) == null, "countered: no unit")
 		var d := unit_card("Pup", 2, 3)
-		await cast([d, spell("Snap", snap(1))], [zone_key(2, 1)])
-		await resolve(["spell:%d" % d.card_id])
+		await cast([d, spell("Snap", snap(1))])
+		await resolve(["spell:%d" % d.card_id, zone_key(2, 1)])
 		var u := unit_at(2, 1)
 		ok(u != null and u.hp == 3.0 and u.damage.is_empty(), "summoned at full HP"))
 
-	test("The zone was taken before the unit card resolved: the summon fails", func():
+	test("A zone filled while the unit card waited can't be picked", func():
 		var c := unit_card("Pup")
-		await cast([c], [zone_key(2, 0)])
+		await cast([c])
 		Game.board.place(Unit.new("Squatter", 1, 1), 2, 0)
-		await resolve()
+		await resolve([zone_key(2, 0), zone_key(2, 1)])
 		eq(unit_at(2, 0).name, "Squatter", "still the squatter")
-		ok(logged("LOG_SUMMON_ZONE_TAKEN"), "logged"))
+		ok(unit_at(2, 1) != null and unit_at(2, 1).name == "Pup", "the pup went next door"))
 
 	test("Units from the same card are numbered; dead ones still count", func():
 		for i in 3:
-			await cast([unit_card("Cultist")], [zone_key(2, i)])
-			await resolve()
+			await cast([unit_card("Cultist")])
+			await resolve([zone_key(2, i)])
 		eq([unit_at(2, 0).name, unit_at(2, 1).name, unit_at(2, 2).name], ["Cultist", "Cultist #2", "Cultist #3"], "names")
 		await play(md(5, card([g("manual")])), [unit_key(2, 1)])
 		ok(unit_at(2, 1) == null, "Cultist #2 died")
-		await cast([unit_card("Cultist")], [zone_key(2, 1)])
-		await resolve()
+		await cast([unit_card("Cultist")])
+		await resolve([zone_key(2, 1)])
 		eq(unit_at(2, 1).name, "Cultist #4", "the next one is #4"))
 
 	test("Abilities are copied onto the unit as instances", func():
@@ -192,13 +209,13 @@ func register() -> void:
 		act.name = "Bite"
 		act.effect = md(2)
 		var c := unit_card("Pup", 1, 1, [], [trig], [act])
-		await cast([c], [zone_key(2, 0)])
-		await resolve()
+		await cast([c])
+		await resolve([zone_key(2, 0)])
 		var u := unit_at(2, 0)
 		eq(u.abilities.map(func(a): return a.kind), ["trigger", "activate"], "two abilities")
 		eq(u.abilities[1].def.name, "Bite", "its definition")
 		eq(u.abilities[0].source, "base", "from the card")
-		eq(hp("opp"), 100, "phase 1: abilities don't run yet"))
+		eq(hp("opp"), 99, "phase 2: its \"when summoned (self)\" trigger ran"))
 
 	# ---------- Summon unit node ----------
 	test("Summon unit summons a saved unit card on a free front-row zone", func():

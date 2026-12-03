@@ -21,7 +21,7 @@ static var _by_id := {}
 
 var id := 0
 var list: Array = []
-## "effect" or "value" (CardCheck mode).
+## "effect", "value" or "passive" (CardCheck mode).
 var mode := "effect"
 ## Not allowed to stay empty (shown in the empty hint).
 var required := true

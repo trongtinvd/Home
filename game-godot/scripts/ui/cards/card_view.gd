@@ -18,6 +18,7 @@ signal edit_pressed(card: Dictionary)
 const CHIP_VARIATIONS := {
 	"effect": &"ChipEffect",
 	"logic": &"ChipEffect",  # logic nodes look like abilities
+	"passive": &"ChipEffect",  # Stat mod (phase 4) too
 	"target": &"ChipTarget",
 	"value": &"ChipValue",
 }
@@ -72,6 +73,12 @@ func set_compact(on: bool) -> void:
 	%Chips.visible = not on
 	%CardName.autowrap_mode = TextServer.AUTOWRAP_WORD if on else TextServer.AUTOWRAP_OFF
 	%CardName.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING if on else TextServer.OVERRUN_TRIM_ELLIPSIS
+
+
+## Show or hide the glyph chips (the spell zone shows none: a long chip would widen the
+## narrow left panel; the Inspector shows them on hover). set_compact hides them too.
+func show_chips(on: bool) -> void:
+	%Chips.visible = on
 
 
 ## One Label per glyph, colored by its category. The hover text is the glyph's description.

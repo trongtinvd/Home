@@ -11,7 +11,7 @@ func register() -> void:
 		var b := board_sig()
 		await play(sum("Golem", 1, 1, auto("enemy", "creature")))
 		eq(board_sig(), b, "board must not change")
-		ok(logged("LOG_SUMMON_NOT_ZONE"), "log should say it fizzled"))
+		ok(logged("LOG_NO_VALID_TARGET"), "log should say it fizzled: a creature is never a free zone"))
 
 	test("Summon fails when its Zone is a player", func():
 		var b := board_sig()
@@ -77,9 +77,11 @@ func register() -> void:
 		await play(sum("X", 1, 1, auto("enemy", "player")))
 		eq(Game.gy.size(), 1, "1 card in graveyard"))
 
-	test("Summon with an enemy empty-zone type summons on that side", func():
+	test("Summon on an enemy empty zone fails: only my own front row (2026-12-04)", func():
+		var b := board_sig()
 		await play(sum("Spy", 1, 1, auto("enemy", "empty")))
-		eq(units_on("enemy").filter(func(u): return u.name == "Spy").size(), 1, "Spy on enemy side"))
+		eq(board_sig(), b, "no Spy anywhere")
+		ok(logged("LOG_NO_VALID_TARGET"), "no zone fits"))
 
 	test("Negative damage deals nothing", func():
 		var b := board_sig()

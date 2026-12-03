@@ -26,6 +26,13 @@ extends Control
 ##     what is under the mouse). Only the panels, the hand / Other tray and the drawers
 ##     are 2D, placed by _layout() with Board3D.ui_rect().
 ##     Two views: top-down (default) and side, switched with the corner button or V.
+##   - Triggers (phase 2, 2026-12-04): the spell zone lists the OLDEST spell on top; a new one
+##     goes below (the bottom one resolves first), so waiting spells never move. New triggered
+##     spells of mine are put in order in the sorting zone under it (drag; top = goes on the
+##     spell zone first), with a trash can for the ones that may be skipped.
+##     The UI also refuses a summon-only card while my front row is full (_queue_card).
+##   - Activated abilities (phase 3, 2026-12-04): click my unit -> a menu beside it lists its
+##     activated abilities (greyed when the condition is 0); a pick sends an "activate" action.
 ##
 ## Looks (colors, font sizes) come from themes/main_theme.tres, texts from
 ## locale/strings.csv, 3D models from the BoardTheme. This script only decides WHAT is shown.
@@ -58,6 +65,25 @@ var _state: Dictionary
 var _pending := {}
 ## The target pick in progress, or null.  (JS: targeting)
 var _request: TargetRequest = null
+## Sorting zone (a "sort" request): the triggered spells in the order shown, and the card_ids
+## dropped on the trash can.
+var _sort_order: Array = []
+var _sort_trashed: Array = []
+## Hitch log (2026-12-03, Draw spam stutter): a frame slower than this prints one line to
+## the Output panel, with how many redraws ran in it and how long they took, so a slow
+## redraw (our script) can be told apart from a slow render (e.g. a shader compiling).
+const HITCH_MS := 50.0
+var _last_frame_us := 0
+var _redraws := 0
+var _redraw_us := 0
+## Time per part of the redraws this frame: board, cards, marks, inspector (µs).
+var _part_us := [0, 0, 0, 0]
+## A redraw is already asked for this frame (_refresh).
+var _redraw_queued := false
+## What the deck / graveyard drawer lists were last built from. Built only while that drawer
+## is open, and only when this changed (2026-12-04, stutter fix). "" = build next time.
+var _deck_sig := ""
+var _grave_sig := ""
 
 
 func _ready() -> void:
@@ -72,7 +98,7 @@ func _ready() -> void:
 	add_child(_menu)  # added last, so it is drawn on top of everything
 	_player.event_played.connect(_on_event_played)
 	_player.pending_changed.connect(_refresh)
-	_menu.picked.connect(_pick)
+	_menu.picked.connect(_on_menu_picked)
 	_stack_chips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_stack_chips.add_theme_constant_override(&"h_separation", 6)
 	_stack_chips.add_theme_constant_override(&"v_separation", 6)
@@ -97,6 +123,9 @@ func _ready() -> void:
 	%GraveyardBackButton.pressed.connect(_do.bind("gy_to_hand"))
 	%SpeedSelect.item_selected.connect(func(i: int): Game.speed = SPEEDS[i])
 	Game.speed = SPEEDS[%SpeedSelect.selected]
+	%TurnSelect.selected = 0 if Game.turn_player == "me" else 1
+	%TurnSelect.item_selected.connect(_on_turn_selected)
+	%SortPlaceButton.pressed.connect(_place_sorted)
 
 	# Flip panels and the Other side of the hand tray: only the screen changes, never Game.
 	%ShowLogButton.pressed.connect(%LeftPanel.flip)
@@ -108,6 +137,12 @@ func _ready() -> void:
 		%OtherTabs.set_tab_title(i, ["OTHER_TAB_SAVED", "OTHER_TAB_PREMADE", "OTHER_TAB_TESTS", "OTHER_TAB_SETTINGS"][i])
 	for drawer: Control in [%DeckDrawer, %GraveDrawer, %EmptyDrawer]:
 		drawer.get_node("Margin/VBox/Header/Close").pressed.connect(_close_drawer)
+		# Put it back to its row size when its contents shrink: a wrapping label measured
+		# before it had its width asks for a huge height, and a Control never shrinks by
+		# itself (the empty drawer grew over the whole board and swallowed its clicks).
+		drawer.minimum_size_changed.connect(func():
+			if _open_drawer and _drawer_of(_open_drawer) == drawer:
+				_put(drawer, BoardLayout.drawer_rect(_open_drawer)))
 
 	%ViewToggle.pressed.connect(_board3d.toggle_view)
 	_board3d.view_changed.connect(_on_view_changed)
@@ -115,6 +150,8 @@ func _ready() -> void:
 
 	get_viewport().size_changed.connect(_layout)
 	_layout()
+
+	RenderingServer.frame_post_draw.connect(_on_frame_drawn)
 
 	_state = Game.snapshot()  # Game made its first snapshots before this screen existed
 	_refresh()
@@ -237,14 +274,52 @@ func _show_stack(card: Dictionary, message: String) -> void:
 # ---------- drawing ----------
 
 ## Redraw from the last snapshot, with the queued actions applied on top.  (JS: render())
+## (2026-12-04, stutter fix) Asks for ONE redraw at the end of this frame: several state
+## events, queued actions or clicks in the same frame now cost one redraw, not one each.
 func _refresh() -> void:
+	if _redraw_queued:
+		return
+	_redraw_queued = true
+	_redraw.call_deferred()
+
+
+## The actual redraw (runs once, at the end of the frame _refresh was called in).
+func _redraw() -> void:
+	_redraw_queued = false
+	var t0 := Time.get_ticks_usec()
 	var s := _with_pending(_state)
 	_board3d.show_zones(s.zones)
 	for who in ["opp", "me"]:
 		_board3d.show_player(who, s.players[who])
+	var t1 := Time.get_ticks_usec()
 	_refresh_cards(s)
+	var t2 := Time.get_ticks_usec()
 	_apply_target_marks()
+	var t3 := Time.get_ticks_usec()
 	_refresh_inspector(s)
+	var t4 := Time.get_ticks_usec()
+	_redraws += 1
+	_redraw_us += t4 - t0
+	_part_us[0] += t1 - t0
+	_part_us[1] += t2 - t1
+	_part_us[2] += t3 - t2
+	_part_us[3] += t4 - t3
+
+
+## Prints a line for frames slower than HITCH_MS (debug builds only), with how long each
+## part of the redraws took: board (3D zones + players), cards (hand, spell zone, piles,
+## drawers), marks (target highlights), inspector.
+func _on_frame_drawn() -> void:
+	var now := Time.get_ticks_usec()
+	if _last_frame_us > 0 and OS.is_debug_build():
+		var ms := (now - _last_frame_us) / 1000.0
+		if ms > HITCH_MS:
+			print("[hitch] frame took %.0f ms: %d redraws took %.1f ms (board %.1f, cards %.1f, marks %.1f, inspector %.1f), the rest is Godot (layout, text, rendering)" \
+					% [ms, _redraws, _redraw_us / 1000.0, _part_us[0] / 1000.0, _part_us[1] / 1000.0, _part_us[2] / 1000.0, _part_us[3] / 1000.0])
+	_last_frame_us = now
+	_redraws = 0
+	_redraw_us = 0
+	_part_us = [0, 0, 0, 0]
 
 
 ## The Inspector follows the object it shows: new damage, or "nothing" when it is gone.
@@ -278,7 +353,7 @@ func _with_pending(state: Dictionary) -> Dictionary:
 	_pending = {}
 	for a in _player.pending_actions():
 		match a.type:
-			"to_queue": _move(a.card, s.hand, s.queue)
+			"to_queue": _move(a.card, s.hand, s.queue)  # at the end = the bottom of the spell zone
 			"queue_to_hand": _move(a.card, s.queue, s.hand)
 			"hand_to_deck_top": _move(a.card, s.hand, s.deck)
 			"take_from_deck": _move(a.card, s.deck, s.hand)
@@ -286,12 +361,11 @@ func _with_pending(state: Dictionary) -> Dictionary:
 				if s.deck:
 					_move(s.deck.back(), s.deck, s.hand)
 			"gy_to_hand":
-				while s.gy and s.hand.size() < Game.HAND_MAX:
-					_move(s.gy[0], s.gy, s.hand)
+				for c in s.gy.filter(func(c): return c.get("kind") != "unit"):
+					_move(c, s.gy, s.hand)
 			"add_to_hand":  # a new card from the designer: it isn't in any list yet
-				if s.hand.size() < Game.HAND_MAX:
-					s.hand.push_back(a.card)
-					_pending[a.card.card_id] = true
+				s.hand.push_back(a.card)
+				_pending[a.card.card_id] = true
 			"add_to_deck":
 				s.deck.push_back(a.card)
 				_pending[a.card.card_id] = true
@@ -311,18 +385,41 @@ func _refresh_cards(s: Dictionary) -> void:
 	# Hand: full card views, kept in sync (not rebuilt) so they can be dragged.
 	CardView.sync(%HandList, s.hand, CardScene, _configure_hand_card)
 	%MyHandTray.fan()
-	%HandCount.text = tr("COUNT_OF").format({"n": s.hand.size(), "max": Game.HAND_MAX})
+	%HandCount.text = tr("COUNT").format({"n": s.hand.size()})
 
-	# Spell zone: newest card on top, numbered 1 = resolves first (last in, first out).
-	var queue_top_first: Array = s.queue.duplicate()
-	queue_top_first.reverse()
-	CardView.sync(%SpellList, queue_top_first, CardScene, _configure_queue_card)
+	# Spell zone (2026-12-04): oldest card on top, a new one goes below it. The bottom one
+	# resolves first (last in, first out). So a waiting card keeps its place (and number).
+	CardView.sync(%SpellList, s.queue, CardScene, _configure_queue_card)
 	%SpellList.get_node("SpellEmpty").visible = s.queue.is_empty()  # the hint label inside the list
 	var play_queued := _player.pending_actions().any(func(a): return a.type == "play")
 	_board3d.set_action(Action.PLAY, "PLAY_QUEUED" if play_queued else "BTN_PLAY",
 			not (s.over or s.queue.is_empty() or play_queued))
 
-	# Graveyard: just names, newest first. Small and not interactive, so simply rebuilt.
+	# Graveyard drawer list (only built while it is open and changed).
+	_fill_grave_list(s)
+	%GraveyardCount.text = tr("COUNT").format({"n": s.gy.size()})
+
+	# Piles: the count and the height of each 3D stack. Only my deck and graveyard exist
+	# in the rules so far; the other piles stay at 0. The opponent has no hand yet.
+	for id: StringName in BoardLayout.PILES:
+		_board3d.set_pile_count(id, {&"my_deck": s.deck.size(), &"my_grave": s.gy.size()}.get(id, 0))
+	_board3d.set_opp_hand_count(0)
+
+	# Deck drawer: the count, and the list (only built while it is open and changed).
+	%DeckCount.text = tr("COUNT").format({"n": s.deck.size()})
+	_fill_deck_list(s)
+
+
+## The graveyard drawer's list: just names, newest first. Small and not interactive, so simply
+## rebuilt, but only while the drawer is open and only when the graveyard changed.
+func _fill_grave_list(s: Dictionary) -> void:
+	if not %GraveDrawer.visible:
+		_grave_sig = ""  # build it when it opens
+		return
+	var sig := JSON.stringify(s.gy.map(func(c): return [c.get("card_id"), c.get("object_id"), c.name, c.get("damage", []).size()]))
+	if sig == _grave_sig:
+		return
+	_grave_sig = sig
 	_clear(%GraveyardList)
 	for i in range(s.gy.size() - 1, -1, -1):
 		var label := Label.new()
@@ -334,16 +431,18 @@ func _refresh_cards(s: Dictionary) -> void:
 		label.theme_type_variation = &"GraveyardEntry"
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		%GraveyardList.add_child(label)
-	%GraveyardCount.text = tr("COUNT").format({"n": s.gy.size()})
 
-	# Piles: the count and the height of each 3D stack. Only my deck and graveyard exist
-	# in the rules so far; the other piles stay at 0. The opponent has no hand yet.
-	for id: StringName in BoardLayout.PILES:
-		_board3d.set_pile_count(id, {&"my_deck": s.deck.size(), &"my_grave": s.gy.size()}.get(id, 0))
-	_board3d.set_opp_hand_count(0)
 
-	# Deck drawer: the list, top card first, numbered.
-	%DeckCount.text = tr("COUNT").format({"n": s.deck.size()})
+## The deck drawer's list, top card first, numbered. Only while the drawer is open and only
+## when the deck (or which of its cards are pending) changed: it is ~25 labels.
+func _fill_deck_list(s: Dictionary) -> void:
+	if not %DeckDrawer.visible:
+		_deck_sig = ""
+		return
+	var sig := JSON.stringify(s.deck.map(func(c): return [c.card_id, _pending.has(c.card_id)]))
+	if sig == _deck_sig:
+		return
+	_deck_sig = sig
 	_clear(%DeckList)
 	if s.deck.is_empty():
 		var hint := Label.new()
@@ -394,7 +493,8 @@ func _configure_hand_card(view: CardView, card: Dictionary, _i: int) -> void:
 
 
 func _configure_queue_card(view: CardView, card: Dictionary, i: int) -> void:
-	view.show_card(card, i + 1, true)
+	view.show_card(card, i + 1, card.get("from", "card") == "card")  # ✕ only for cards: an ability's spell has no card to take back
+	view.show_chips(false)  # name, glyph count and HP only; the Inspector shows the glyphs
 	view.set_pending(_pending.has(card.card_id))
 	if not view.remove_pressed.is_connected(_on_queue_card_removed):
 		view.remove_pressed.connect(_on_queue_card_removed, CONNECT_DEFERRED)
@@ -413,7 +513,22 @@ func _configure_queue_card(view: CardView, card: Dictionary, i: int) -> void:
 
 ## Double-click a hand card -> spell zone.
 func _on_hand_card_double_clicked(card: Dictionary) -> void:
+	_queue_card(card)
+
+
+## Hand -> spell zone, unless the card only summons and my front row has no free zone: the UI
+## refuses that (2026-12-04; the simulator itself would just let it fizzle). It looks at the
+## board as shown now, not at what the spells waiting on the spell zone might change.
+func _queue_card(card: Dictionary) -> void:
+	if CardFrames.summon_only(card) and not _front_row_free(_state):
+		Game.game_log("LOG_NO_FRONT_ZONE", "dim", {"card": card.name})
+		return
 	_do("to_queue", card)
+
+
+## Is a zone of my front row (row 2) free of units in this snapshot?
+func _front_row_free(s: Dictionary) -> bool:
+	return s.zones.any(func(z): return z.row == 2 and not z.objects.any(func(o): return o.kind == &"unit"))
 
 
 ## ✕ on a spell zone card -> back to the hand.
@@ -494,7 +609,7 @@ func _can_drop_card(_at: Vector2, data: Variant) -> bool:
 
 
 func _drop_on_spell_zone(_at: Vector2, data: Variant) -> void:
-	_do("to_queue", data.card)
+	_queue_card(data.card)
 
 
 ## Highlight the target under the mouse (JS: the "over" class, added on dragover and
@@ -529,6 +644,9 @@ func _process(_delta: float) -> void:
 #   mouse onto a unit whose attachments only     -> that menu right away
 
 func _start_targeting(request: TargetRequest) -> void:
+	if request.kind == "sort":
+		_start_sorting(request)
+		return
 	_request = request
 	_board3d.set_action(Action.SKIP, "BTN_SKIP_TARGET", true)
 	%StackMessage.text = request.prompt
@@ -551,6 +669,9 @@ func _open_branch_menu() -> void:
 
 func _end_targeting() -> void:
 	_request = null
+	_sort_order = []
+	_sort_trashed = []
+	%SortZone.visible = false
 	_menu.close()
 	_board3d.set_action(Action.SKIP, "BTN_SKIP_TARGET", false)
 	%StackMessage.theme_type_variation = &"DimLabel"
@@ -625,6 +746,7 @@ func _on_face_pressed(who: String) -> void:
 
 func _on_object_pressed(piece: ObjectPiece3D) -> void:
 	if _request == null:
+		_open_ability_menu(piece)  # phase 3: my unit's activated abilities
 		return
 	if _request.kind == "branch":
 		_open_branch_menu()
@@ -657,6 +779,160 @@ func _open_menu(piece: ObjectPiece3D, keys: Array[String]) -> void:
 		entries.append([k, text if k == own else tr("ATTACHMENT").format({"name": text})])
 	var rect := _board3d.node_screen_rect(piece.visible_body())
 	_menu.open(tr("TARGET_MENU_TITLE"), entries, Vector2(rect.end.x + 4, rect.position.y))
+
+
+# ---------- activated abilities (phase 3, 2026-12-04) ----------
+# Click one of my units while nothing is being picked: a menu beside it lists its activated
+# abilities (and those of my units attached to it). One whose condition is 0 right now is
+# greyed out. Picking one queues an "activate" action: its spell goes straight onto the spell
+# zone (Game.activate). The opponent's units get no menu: the bot doesn't activate.
+
+## [object, ability index, ability def] for every activated ability of my units in `obj`
+## (the unit itself first, then what is attached to it).
+func _activatable(obj: Dictionary) -> Array:
+	var out := []
+	if obj.get("kind") == &"unit" and obj.get("side") == "me":
+		var k := 0
+		for a in obj.get("abilities", []):
+			if a.kind == "activate":
+				out.append([obj, k, a.def])
+				k += 1
+	for a in obj.get("attachments", []):
+		out.append_array(_activatable(a))
+	return out
+
+
+func _open_ability_menu(piece: ObjectPiece3D) -> void:
+	var list := _activatable(piece.data)
+	if list.is_empty():
+		return
+	var entries := []
+	for item in list:
+		var obj: Dictionary = item[0]
+		var text := Rules.ability_name(item[2], item[1])
+		if obj.object_id != piece.data.object_id:
+			text = tr("ACTIVATED_ENTRY").format({"unit": obj.name, "ability": text})
+		var usable := Game.can_activate(obj.object_id, item[1])
+		var tip := CardFrames.ability_text("activate", item[2])
+		entries.append(["act:%d:%d" % [obj.object_id, item[1]],
+				text if usable else tr("ABILITY_MENU_NOT_NOW").format({"text": text}), not usable, tip])
+	var rect := _board3d.node_screen_rect(piece.visible_body())
+	_menu.open(tr("ABILITY_MENU_TITLE").format({"unit": piece.data.name}), entries, Vector2(rect.end.x + 4, rect.position.y))
+
+
+## A menu entry was clicked: an ability to activate ("act:<object_id>:<index>"), or a target.
+func _on_menu_picked(key: String) -> void:
+	if key.begins_with("act:"):
+		var parts := key.split(":")
+		_player.do({"type": "activate", "object_id": int(parts[1]), "index": int(parts[2])})
+	else:
+		_pick(key)
+
+
+# ---------- sorting zone (phase 2, 2026-12-04) ----------
+# Several of my triggers fired at once: the rules wait (a "sort" request) while I put their
+# spells in order under the spell zone. Same top-down layout as the spell zone: the top one
+# goes on the spell zone first, so it ends up higher there and resolves later. Drag to
+# reorder; drag one that may be skipped (an activation, later) onto the trash can. "Place"
+# answers with Game.choose_sort. Once on the spell zone their order can't change.
+
+func _start_sorting(request: TargetRequest) -> void:
+	_request = request
+	_sort_order = request.entries.duplicate()
+	_sort_trashed = []
+	%LeftPanel.show_face(false)  # the Spells side
+	%SortZone.visible = true
+	%StackMessage.text = request.prompt
+	%StackMessage.theme_type_variation = &"StackPrompt"
+	_board3d.set_action(Action.SKIP, "BTN_SKIP_TARGET", false)
+	_render_sort()
+
+
+func _render_sort() -> void:
+	CardView.sync(%SortList, _sort_order, CardScene, _configure_sort_card)
+	if not %SortTrash.has_meta(&"drop_ready"):
+		%SortTrash.set_meta(&"drop_ready", true)
+		%SortTrash.set_drag_forwarding(Callable(), _can_drop_trash, _drop_on_trash)
+		for control: Control in [%SortZone] + _stop_controls(%SortZone).filter(func(c): return c != %SortTrash):
+			control.set_drag_forwarding(Callable(), _can_drop_sort.bind(control), _drop_on_sort.bind(control))
+
+
+func _configure_sort_card(view: CardView, card: Dictionary, i: int) -> void:
+	view.show_card(card, i + 1, false, false, false, "sort")
+	view.show_chips(false)
+	if not view.has_meta(&"sort_ready"):
+		view.set_meta(&"sort_ready", true)
+		view.mouse_entered.connect(func(): _inspector.show_card(view.card))
+		# Godot asks the Control under the mouse first: the card (and its buttons) must
+		# forward the drop question too. Callable() for the drag: the card still starts its
+		# own drag (_get_drag_data).
+		for control: Control in [view] + _stop_controls(view):
+			control.set_drag_forwarding(Callable(), _can_drop_sort.bind(control), _drop_on_sort.bind(control))
+
+
+func _stop_controls(node: Node) -> Array[Control]:
+	var out: Array[Control] = []
+	_collect_stop_controls(node, out)
+	return out
+
+
+func _can_drop_sort(_at: Vector2, data: Variant, _control: Control) -> bool:
+	return _request != null and _request.kind == "sort" and data is Dictionary and data.get("from") == "sort"
+
+
+## A sorted card dropped somewhere on the sorting zone: it goes where the mouse is.
+func _drop_on_sort(at: Vector2, data: Variant, control: Control) -> void:
+	var y: float = (control.get_global_transform() * at).y
+	var index := 0
+	for view in %SortList.get_children():
+		if view is CardView and view.card.card_id != data.card.card_id and view.get_global_rect().get_center().y < y:
+			index += 1
+	sort_move(data.card.card_id, index)
+
+
+## Put the sorted spell `card_id` at position `index` (0 = top).
+func sort_move(card_id: int, index: int) -> void:
+	for i in _sort_order.size():
+		if _sort_order[i].card_id == card_id:
+			var c: Dictionary = _sort_order.pop_at(i)
+			_sort_order.insert(clampi(index, 0, _sort_order.size()), c)
+			_render_sort()
+			return
+
+
+func _can_drop_trash(_at: Vector2, data: Variant) -> bool:
+	return _can_drop_sort(_at, data, null) and data.card.get("skippable", false)
+
+
+func _drop_on_trash(_at: Vector2, data: Variant) -> void:
+	sort_trash(data.card.card_id)
+
+
+## Skip a sorted spell that may be skipped (dropped on the trash can).
+func sort_trash(card_id: int) -> void:
+	for i in _sort_order.size():
+		if _sort_order[i].card_id == card_id and _sort_order[i].get("skippable", false):
+			_sort_trashed.append(card_id)
+			_sort_order.remove_at(i)
+			_render_sort()
+			return
+
+
+## "Place on the spell zone": answer the rules with the order shown.
+func _place_sorted() -> void:
+	if _request == null or _request.kind != "sort":
+		return
+	var order := _sort_order.map(func(c): return c.card_id)
+	var trashed := _sort_trashed.duplicate()
+	_end_targeting()
+	Game.choose_sort(order, trashed)
+
+
+## Settings: whose turn it is (no turns yet; decides who places triggers first).
+func _on_turn_selected(i: int) -> void:
+	var who := "me" if i == 0 else "opp"
+	Game.set_turn_player(who)
+	Game.game_log("LOG_TURN_PLAYER", "sys", {"who": tr("TURN_ME" if who == "me" else "TURN_OPP")})
 
 
 # ---------- tests (phase 12) ----------
@@ -745,12 +1021,37 @@ func _toggle_drawer(id: StringName) -> void:
 	var drawer := _drawer_of(id)
 	if drawer == %EmptyDrawer:
 		%EmptyDrawerTitle.text = "PILE_" + String(id).to_upper()
-	_put(drawer, BoardLayout.drawer_rect(id))
 	drawer.visible = true
+	_redraw()  # its list is only built while it is open (stutter fix): build it now
+	_put(drawer, BoardLayout.drawer_rect(id))
 	var from_left: bool = BoardLayout.PILES[id][0] < BoardLayout.BOARD.position.x
 	drawer.pivot_offset = Vector2(0 if from_left else drawer.size.x, drawer.size.y / 2)
 	drawer.scale.x = 0.0
 	create_tween().tween_property(drawer, "scale:x", 1.0, 0.18).set_trans(Tween.TRANS_SINE)
+
+
+## A click anywhere outside the open drawer closes it (and still does what it does there).
+## _input sees every click before the panels and the board do. A click on the open
+## drawer's own pile is left alone: the pile's own toggle closes it.
+func _input(event: InputEvent) -> void:
+	if _open_drawer == &"" or not (event is InputEventMouseButton and event.pressed) \
+			or event.button_index not in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		return
+	var at: Vector2 = event.position  # canvas coordinates (the viewport converts them for _input)
+	if _drawer_of(_open_drawer).get_global_rect().has_point(at):
+		return
+	var info := _board3d.pick(at)
+	if info.get("type") == "pile" and info.id == _open_drawer and not _over_panel(at):
+		return
+	_close_drawer()
+
+
+## Is a 2D panel (not the see-through board input) under this point?
+func _over_panel(at: Vector2) -> bool:
+	for c: Control in [%LeftPanel, %RightPanel, %MyHandTray, %OtherPanel, %MyCorner, %ViewCorner]:
+		if c.is_visible_in_tree() and c.get_global_rect().has_point(at):
+			return true
+	return false
 
 
 func _close_drawer() -> void:

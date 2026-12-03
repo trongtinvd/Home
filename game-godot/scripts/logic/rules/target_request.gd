@@ -18,8 +18,14 @@ var keys: Array[String] = []
 ## key -> how to show it in a menu ("Goblin", "Sword").
 var labels: Dictionary = {}
 ## "target" = pick a zone / object / player on the board; "branch" = a Choose node asks
-## which input to run (keys "branch:0", "branch:1"; the UI shows a menu).
+## which input to run (keys "branch:0", "branch:1"; the UI shows a menu); "sort" (phase 2) =
+## put new triggered spells in order (the UI's sorting zone; answered with Game.choose_sort).
 var kind := "target"
+## "sort": the triggered spells to put in order (copies, in the order they fired), and the
+## answer: their card_ids top (first onto the spell zone) to bottom, and the skipped ones.
+var entries: Array = []
+var order: Array = []
+var trashed: Array = []
 
 
 func _init(prompt_text: String, target_keys: Array[String], target_labels: Dictionary) -> void:

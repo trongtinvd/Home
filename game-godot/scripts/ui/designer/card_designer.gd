@@ -22,7 +22,7 @@ extends Node
 signal add_requested(where: String, card_name: String, glyphs: Array, frame: Dictionary)
 
 const PaletteEntryScene := preload("res://scenes/designer/palette_entry.tscn")
-const CATEGORY_VARIATIONS := {"effect": &"PaletteCategoryEffect", "logic": &"PaletteCategoryEffect", "target": &"PaletteCategoryTarget", "value": &"PaletteCategoryValue"}
+const CATEGORY_VARIATIONS := {"effect": &"PaletteCategoryEffect", "logic": &"PaletteCategoryEffect", "passive": &"PaletteCategoryEffect", "target": &"PaletteCategoryTarget", "value": &"PaletteCategoryValue"}
 const FRAMES := [[CardFrames.SPELL, "FRAME_SIMPLE_SPELL"], [CardFrames.UNIT, "FRAME_UNIT"]]
 
 ## The card being designed, one per frame (switching frames and back keeps each):
@@ -402,7 +402,7 @@ func _add_ability_box(items: Array, i: int, kind: String, item_title: String) ->
 	if kind != "passive":
 		_add_graph(body, a, "hp", item_title + "_HP", args, "value", true, path + "/")
 	_add_graph(body, a, "condition", item_title + "_CONDITION", args, "value", false, path + "/")
-	_add_graph(body, a, "effect", item_title + "_EFFECT", args, "effect", kind != "passive", path + "/")
+	_add_graph(body, a, "effect", item_title + "_EFFECT", args, "passive" if kind == "passive" else "effect", kind != "passive", path + "/")
 
 
 ## A dropdown for a frame field (When / Scope of a trigger).

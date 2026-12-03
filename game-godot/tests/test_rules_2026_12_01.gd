@@ -131,10 +131,21 @@ func register() -> void:
 		eq(board_sig(), b, "second card copies nothing"))
 
 	test("Doppelganger copies a picked creature into an empty zone", func():
-		var left: int = await play(sample("Doppelganger"), [zone_key(3, 0), unit_key(0, 4)])
+		var left: int = await play(sample("Doppelganger"), [zone_key(2, 0), unit_key(0, 4)])
 		eq(left, 0, "two picks")
-		var u := unit_at(3, 0)
+		var u := unit_at(2, 0)
 		ok(u != null and u.name == "Wraith" and u.power == 5 and u.hp == 7, "a 5/7 Wraith copy"))
+
+	test("Summon (basic) only takes a free zone of my front row (2026-12-04)", func():
+		var b := board_sig()
+		var left: int = await play(sum("X", 1, 1, pick()), [zone_key(3, 0), zone_key(1, 1), zone_key(2, 1)])
+		eq(left, 0, "back row and enemy row refused, then a front zone")
+		eq(Game.test_log_keys.count("LOG_NOT_VALID_TARGET"), 2, "two refusals")
+		ok(unit_at(3, 0) == null and unit_at(1, 1) == null and unit_at(2, 1) != null, "summoned on my front row")
+		Game.board.remove(unit_at(2, 1))
+		eq(board_sig(), b, "nothing else changed")
+		await play(sum("Y", 1, 1, [g("copyt")]))
+		eq(board_sig(), b, "no target: nothing"))
 
 	test("Summon fails on an occupied zone", func():
 		var b := board_sig()

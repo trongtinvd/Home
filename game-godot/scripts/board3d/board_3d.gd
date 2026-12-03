@@ -532,9 +532,12 @@ func _refresh_overlay(info: Dictionary) -> void:
 	var hov := _is_hovered(info)
 	match info.get("type"):
 		"object":
-			var piece: ObjectPiece3D = info.piece
+			# The piece may be freed already (its unit died or the board was reset while the
+			# mouse was on it). Check BEFORE putting it in a typed variable: assigning a freed
+			# object to an ObjectPiece3D variable is itself the error.
+			var piece: Variant = info.get("piece")
 			if is_instance_valid(piece):
-				piece.set_hovered(hov)
+				(piece as ObjectPiece3D).set_hovered(hov)
 		"action":
 			var a: Dictionary = _actions[info.index]
 			var mat: Material = _mats.dim if not a.enabled else (_mats.hover if hov else null)

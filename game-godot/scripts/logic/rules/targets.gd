@@ -15,6 +15,10 @@ extends RefCounted
 ## "zone:2:3", "obj:17", "player:me", "spell:12" (a card_id). key() and from_key() convert.
 
 var game: Node  # the Game autoload (passed in, so tests could use another Game)
+## Whose point of view "mine" / "enemy" (Object type, Value, Group stat) and You / Opponent
+## are read from: the caster of the spell that is resolving (phase 2, 2026-12-04: the
+## opponent's units cast spells too). Rules sets it; "me" outside a play.
+var perspective := "me"
 
 
 func _init(g: Node) -> void:
@@ -53,7 +57,7 @@ func matches(t: Variant, f: Dictionary) -> bool:
 	if t == null:
 		return false
 	var side: String = f.get("side", "any")
-	if side != "any" and (side == "mine") != (side_of(t) == "me"):
+	if side != "any" and (side == "mine") != (side_of(t) == perspective):
 		return false
 	match f.get("kind", "any"):
 		"creature": return t is Unit
@@ -159,8 +163,14 @@ static func spell_stat(c: Dictionary, stat: String) -> float:
 	return 0.0
 
 
-## Every Unit on the board on a side: "enemy", "mine" or "all". Attached units count too.
+## Every Unit on the board on a side: "enemy", "mine" or "all" (seen from `perspective`).
+## Attached units count too.
 func creatures(group: String) -> Array:
 	return game.board.all_objects().filter(func(o):
-		return o is Unit and (group == "all" or (o.side() == "me") == (group == "mine")))
+		return o is Unit and (group == "all" or (o.side() == perspective) == (group == "mine")))
+
+
+## The other player's side.
+static func other(side: String) -> String:
+	return "opp" if side == "me" else "me"
 

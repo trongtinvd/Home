@@ -251,7 +251,52 @@ func _run() -> void:
 	ok(not main.get_node("%DeckDrawer").visible, "second click closes the drawer")
 	await _click_at(_pile_at(&"opp_exile"))
 	ok(main.get_node("%EmptyDrawer").visible, "unused pile opens the empty drawer")
+	await _wait(0.3)
+	var row_h: float = b3d.ui_rect(BL.drawer_rect(&"opp_exile")).size.y
+	ok(absf(main.get_node("%EmptyDrawer").size.y - row_h) < 1.0, "the empty drawer is as tall as its row (%.0f / %.0f)" % [main.get_node("%EmptyDrawer").size.y, row_h])
+	await _click_at(_piece_at(b3d.tile(2, 2)))
+	ok(not main.get_node("%EmptyDrawer").visible, "a click outside the drawer (on a tile) closes it")
+	await _click_at(_pile_at(&"my_grave"))
+	await _wait(0.3)
+	ok(main.get_node("%GraveDrawer").visible, "grave drawer open")
+	await _click(main.get_node("%RightPanel"))
+	ok(not main.get_node("%GraveDrawer").visible, "a click on a 2D panel closes the drawer too")
 	main._close_drawer()
+
+	# (2026-12-03) the Inspector shows each glyph chip once
+	var long_card: Dictionary = game.mk("Long chip", [{"id": "capsule", "p": {}},
+			{"id": "string", "p": {"mode": "text", "text": "A very very long card name that would never fit in a narrow panel at all"}}],
+			"", {"frame": "spell", "hp": [{"id": "value", "p": {"mode": "num", "num": 1}}]})
+	main._inspector.show_card(long_card)
+	ok(main.get_node("%InspectChips").get_child_count() == 2, "Inspector: one chip per glyph, no duplicates (%d)" % main.get_node("%InspectChips").get_child_count())
+
+	# (2026-12-03) no panel is stretched by a long chip: spell zone, stack bar, Inspector
+	var left_before: Vector2 = main.get_node("%SpellZone").size
+	var right_before: Vector2 = main.get_node("%RightPanel").size
+	game.hand.append(long_card)
+	game.queue.push_back(game.hand.pop_back())
+	game.enter_spell_zone(long_card)
+	game.state()
+	main._show_stack(long_card, "STACK_RESOLVING")
+	await _settle()
+	await process_frame
+	var queued: Control = main.get_node("%SpellList").get_child(main.get_node("%SpellList").get_child_count() - 1)
+	ok(not queued.get_node("%Chips").visible, "spell zone cards show no glyph chips")
+	ok(main.get_node("%SpellZone").size.x <= left_before.x + 0.5, "spell zone not widened (%.0f -> %.0f)" % [left_before.x, main.get_node("%SpellZone").size.x])
+	ok(main.get_node("%RightPanel").size.x <= right_before.x + 0.5, "Inspector not widened")
+	game.queue_to_hand(long_card)
+	game.hand.erase(long_card)
+	game.state()
+	main._show_stack({}, "STACK_IDLE")
+	await _settle()
+
+	# (2026-12-03) hovering a piece that was freed meanwhile is not an error
+	var gone := Node3D.new()
+	var gone_info := {"type": "object", "piece": gone}
+	gone.free()
+	b3d._refresh_overlay(gone_info)
+	b3d.set_hover({})
+	ok(true, "hover info with a freed piece is ignored")
 
 	# targeting in the top-down view
 	await _play_bolt()
@@ -419,27 +464,28 @@ func _run() -> void:
 	ok(game.players.opp.hp == opp_hp and game.gy.any(func(c): return c.name == "Frame bolt") and game.queue.is_empty(),
 			"clicking it countered it (opponent untouched)")
 
-	# A unit card: pick a free zone of my front row with a click, then Play summons there
+	# A unit card: goes on the spell zone without a pick (2026-12-04); Play asks for a free
+	# zone of my front row, a click picks it and the wolf appears there
 	var wolf = game.mk("Frame wolf", [], "", {"frame": "unit", "power": [val.call(2)], "hp": [val.call(3)],
 		"types": ["Canis lupus"], "triggers": [], "activate": [], "passive": []})
 	main._do("add_to_hand", wolf)
 	main._do("to_queue", wolf)
+	await _settle()
+	ok(main._request == null and game.queue.size() == 1, "a unit card goes on the spell zone without asking")
+	await _click_at(_action_at(0))  # Play
 	for i in 60:
 		await _wait(0.03)
 		if main._request != null: break
 	var zone_keys: Array = main._request.keys if main._request else []
-	ok(not zone_keys.is_empty() and zone_keys.all(func(k): return k.begins_with("zone:2:")), "a unit card asks for a zone of my front row %s" % str(zone_keys))
+	ok(not zone_keys.is_empty() and zone_keys.all(func(k): return k.begins_with("zone:2:")), "resolving, it asks for a zone of my front row %s" % str(zone_keys))
 	var col := int(zone_keys[0].split(":")[2]) if zone_keys else 0
 	await _click_at(_piece_at(b3d.tile(2, col)))
-	await _settle()
-	ok(game.queue.size() == 1 and wolf.get("target_zone") == [2, col], "the click picked the zone; the card is on the spell zone")
-	await _click_at(_action_at(0))  # Play
 	await _settle()
 	var wolf_piece = null
 	for p in b3d.zone(2, col).pieces():
 		if p.data.name == "Frame wolf":
 			wolf_piece = p
-	ok(wolf_piece != null, "Play summoned the wolf on that zone")
+	ok(wolf_piece != null and game.queue.is_empty(), "the click summoned the wolf on that zone")
 	# Damage it, then hover it: the Inspector shows species and damage by source
 	var zap = game.mk("Frame zap", [gm.make("magicdmg"), gm.make("manual"), val.call(1)], "", _spell_hp())
 	main._do("add_to_hand", zap)
@@ -459,6 +505,164 @@ func _run() -> void:
 	var lines: Array = main.get_node("%InspectLines").get_children().map(func(l): return l.text)
 	ok(main.get_node("%InspectType").text.contains("Canis lupus"), "Inspector: species (%s)" % main.get_node("%InspectType").text)
 	ok(lines.any(func(t): return t.contains("Frame zap 1")), "Inspector: damage by source %s" % str(lines))
+
+	# ---------- phase 2 (2026-12-04) ----------
+	# The UI refuses summon-only cards while my front row is full; the simulator doesn't.
+	for c in game.queue.duplicate():
+		main._do("queue_to_hand", c)
+	await _settle()
+	var walls := []
+	for c2 in 5:
+		if game.board.zone(2, c2).first_unit() == null:
+			walls.append(game.board.place(load("res://scripts/logic/board/unit.gd").new("Wall", 0, 9), 2, c2))
+	game.state()
+	await _settle()
+	var pup = game.mk("UI pup", [], "", {"frame": "unit", "power": [val.call(1)], "hp": [val.call(1)],
+		"types": [], "triggers": [], "activate": [], "passive": []})
+	var pack = game.mk("UI pack", game.samples().filter(func(x): return x[0] == "Call the Pack")[0][1], "", _spell_hp())
+	var mixed = game.mk("UI mixed", [gm.make("then")] + md.call(1) + [gm.make("summon"), gm.make("auto"),
+		gm.make("objtype", {"side": "mine", "kind": "empty"}), gm.make("string", {"mode": "text", "text": "X"}), val.call(1), val.call(1)], "", _spell_hp())
+	for c in [pup, pack, mixed]:
+		main._do("add_to_hand", c)
+	await _settle()
+	main._on_hand_card_double_clicked(pup)
+	main._drop_on_spell_zone(Vector2.ZERO, {"type": "card", "from": "hand", "card": pack})
+	main._on_hand_card_double_clicked(mixed)
+	await _settle()
+	var queued_names: Array = game.queue.map(func(c): return c.name)
+	ok(queued_names == ["UI mixed"], "full front row: the unit card and Call the Pack are refused, Fire then Summon is not %s" % str(queued_names))
+	game.hand.append(game.mk("Sim pup", [], "", pup))
+	await game.to_queue(game.hand.back())
+	ok(game.queue.size() == 2, "the simulator itself still takes a unit card")
+	for c in game.queue.duplicate():
+		if c.name == "Sim pup":
+			game.queue.erase(c)
+		else:
+			main._do("queue_to_hand", c)
+	for w in walls:
+		game.board.remove(w)
+	game.state()
+	await _settle()
+
+	# The spell zone lists the oldest spell on top; a new one goes below
+	var s1 = game.mk("Order one", md.call(0), "", _spell_hp())
+	var s2 = game.mk("Order two", md.call(0), "", _spell_hp())
+	for c in [s1, s2]:
+		main._do("add_to_hand", c)
+		main._do("to_queue", c)
+	await _settle()
+	var listed: Array = main.get_node("%SpellList").get_children().filter(func(v): return v.has_method("show_card")).map(func(v): return v.card.name)
+	ok(listed == ["Order one", "Order two"], "oldest on top, the newest below %s" % str(listed))
+	for c in game.queue.duplicate():
+		main._do("queue_to_hand", c)
+	await _settle()
+
+	# Several of my triggers at once: the sorting zone
+	var trig_def := func(n: float): return {"when": "summoned", "scope": "ally", "hp": [val.call(1)], "condition": [],
+		"effect": [gm.make("gainlife"), gm.make("tme"), val.call(n)]}
+	var free_front := []
+	for c2 in 5:
+		if game.board.zone(2, c2).first_unit() == null:
+			free_front.append(c2)
+	var herald_a = game.rules.build_unit({"name": "Herald A", "power": [val.call(1)], "hp": [val.call(3)], "triggers": [trig_def.call(1)]}, "me")
+	var herald_b = game.rules.build_unit({"name": "Herald B", "power": [val.call(1)], "hp": [val.call(3)], "triggers": [trig_def.call(2)]}, "me")
+	game.board.place(herald_a, 2, free_front[0])
+	game.board.place(herald_b, 2, free_front[1])
+	var ui_caller = game.mk("UI ui_caller", [gm.make("summon"), gm.make("auto"), gm.make("objtype", {"side": "mine", "kind": "empty"}),
+		gm.make("string", {"mode": "text", "text": "Newcomer"}), val.call(1), val.call(1)], "", _spell_hp())
+	main._do("add_to_hand", ui_caller)
+	main._do("to_queue", ui_caller)
+	await _settle()
+	main.get_node("%LeftPanel").show_face(true, false)  # on the Log side: sorting flips it back
+	await _click_at(_action_at(0))  # Play
+	for i in 80:
+		await _wait(0.03)
+		if main._request != null: break
+	ok(main._request != null and main._request.kind == "sort", "two triggers at once: the player sorts them")
+	await _wait(0.4)  # the left panel flips back to the Spells side
+	ok(main.get_node("%SortZone").is_visible_in_tree(), "the sorting zone shows (Spells side)")
+	var sorted_views: Array = main.get_node("%SortList").get_children().filter(func(v): return v.has_method("show_card"))
+	ok(sorted_views.size() == 2, "two entries to sort")
+	var sort_first: int = sorted_views[0].card.card_id if sorted_views.size() == 2 else -1
+	var sort_second: int = sorted_views[1].card.card_id if sorted_views.size() == 2 else -1
+	ok(not main._can_drop_trash(Vector2.ZERO, {"type": "card", "from": "sort", "card": sorted_views[0].card}), "a trigger can't go in the trash")
+	ok(main._can_drop_sort(Vector2.ZERO, {"type": "card", "from": "sort", "card": sorted_views[0].card}, null), "it can be dragged within the sorting zone")
+	main.sort_move(sort_second, 0)  # the second one to the top
+	await process_frame
+	sorted_views = main.get_node("%SortList").get_children().filter(func(v): return v.has_method("show_card"))
+	ok(sorted_views.size() == 2 and sorted_views[0].card.card_id == sort_second, "moved to the top")
+	await _click(main.get_node("%SortPlaceButton"))
+	await _settle()
+	ok(main._request == null and not main.get_node("%SortZone").visible, "placed: the sorting zone closes")
+	var log_text: String = main.get_node("%Log").get_parsed_text()
+	var res_a := log_text.rfind(TranslationServer.translate("LOG_RESOLVING").format({"card": "Herald A's trigger"}))
+	var res_b := log_text.rfind(TranslationServer.translate("LOG_RESOLVING").format({"card": "Herald B's trigger"}))
+	ok(game.queue.is_empty() and res_a >= 0 and res_b > res_a, "both resolved, in the sorted order: A (below) first, then B (%d, %d)" % [res_a, res_b])
+	for u in [herald_a, herald_b]:
+		game.board.remove(u)
+	for u in game.board.units().filter(func(x): return x.name == "Newcomer"):
+		game.board.remove(u)
+	game.state()
+	await _settle()
+	ok(main.get_node("%TurnSelect").item_count == 2, "turn player setting")
+
+	# ---------- phase 3 (2026-12-04): activated abilities ----------
+	# Click my unit: a menu beside it lists its activated abilities, greyed when the condition is 0.
+	var acts := [{"name": "Poke", "hp": [val.call(2)], "condition": [], "effect": [gm.make("magicdmg"), gm.make("topp"), val.call(1)]},
+		{"name": "Never", "hp": [val.call(1)], "condition": [val.call(0)], "effect": [gm.make("magicdmg"), gm.make("topp"), val.call(1)]}]
+	var adept = game.rules.build_unit({"name": "Adept", "power": [val.call(1)], "hp": [val.call(3)], "activate": acts}, "me")
+	game.board.place(adept, 3, 4)
+	game.state()
+	await _settle()
+	var adept_piece = null
+	for p in b3d.zone(3, 4).pieces():
+		if p.data.name == "Adept":
+			adept_piece = p
+	ok(adept_piece != null, "the Adept is on the board")
+	if adept_piece:
+		await _click_at(_piece_at(adept_piece.visible_body()))
+		await _wait(0.05)
+		var abuttons: Array = main._menu._list.get_children().filter(func(b): return b is Button)
+		ok(main._menu.visible and abuttons.size() == 2, "clicking my unit opens its ability menu (%d entries)" % abuttons.size())
+		if abuttons.size() == 2:
+			ok(abuttons[0].text == "Poke" and not abuttons[0].disabled, "Poke is usable (%s)" % abuttons[0].text)
+			ok(abuttons[1].disabled, "Never is greyed out (%s)" % abuttons[1].text)
+			ok(abuttons[0].tooltip_text != "", "entries have the ability text as tooltip")
+			await _click(abuttons[0])
+			await _settle()
+			var names: Array = game.queue.map(func(c): return c.name)
+			ok(not main._menu.visible and names == ["Adept: Poke"], "Poke went straight onto the spell zone %s" % str(names))
+			var listed_acts: Array = main.get_node("%SpellList").get_children().filter(func(x): return x.has_method("show_card")).map(func(x): return x.card.name)
+			ok(listed_acts == ["Adept: Poke"], "the spell list shows it %s" % str(listed_acts))
+	# An opponent's unit opens no menu (the bot doesn't activate)
+	for p in b3d.zone(0, 3).pieces():
+		if p.data.name == "Hex Sentry":
+			await _click_at(_piece_at(p.visible_body()))
+	await _wait(0.05)
+	ok(not main._menu.visible, "an opponent's unit opens no ability menu")
+	game.queue.clear()
+	game.bindings.clear()
+	game.board.remove(adept)
+	game.state()
+	await _settle()
+
+	# Stutter fix (2026-12-04): many refreshes in one frame = one redraw; drawer lists are
+	# only built while their drawer is open.
+	var before_redraws: int = main._redraws
+	for i in 5:
+		main._refresh()
+	ok(main._redraw_queued, "refresh only asks for a redraw")
+	await process_frame
+	ok(not main._redraw_queued and main._redraws - before_redraws <= 1, "5 refreshes in a frame -> at most 1 redraw (%d)" % (main._redraws - before_redraws))
+	main._close_drawer()
+	main._do("draw_top")
+	await _settle()
+	ok(main._deck_sig == "", "deck drawer closed: its list is not rebuilt")
+	main._toggle_drawer(&"my_deck")
+	await process_frame
+	var entries_n: int = main.get_node("%DeckList").get_children().size()
+	ok(entries_n == max(game.deck.size(), 1), "opening the deck drawer builds its list (%d for %d cards)" % [entries_n, game.deck.size()])
+	main._close_drawer()
 
 	# Designer: frame dropdown, unit sections, species search
 	var d = main._designer
@@ -484,6 +688,45 @@ func _run() -> void:
 	d.add_node("topp")
 	d.add_node("value")
 	ok(not main.get_node("%AddHandButton").disabled and d.card().triggers[0].effect.size() == 3, "palette nodes go to the active graph")
+	# Phase 4 (2026-12-04): a passive's effect is checked in "passive" mode
+	d.add_ability("passive")
+	await process_frame
+	ok(d._editors.back().mode == "passive", "the passive's effect graph is in passive mode")
+	d.add_node("magicdmg")
+	d.add_node("topp")
+	d.add_node("value")
+	ok(main.get_node("%AddHandButton").disabled, "Magic damage in a passive: illegal")
+	d.clear()
+	frame_select.select(1)
+	frame_select.item_selected.emit(1)
+	await process_frame
+	d.add_ability("passive")
+	await process_frame
+	d.add_node("statmod")
+	d.add_node("allunits")
+	d.add_node("value")
+	ok(not main.get_node("%AddHandButton").disabled and d.card().passive[0].effect.size() == 3, "Stat mod → All units → Value in a passive: legal")
+	var pal_names: Array = []
+	for n in main.get_node("%Palette").find_children("*", "Label", true, false):
+		pal_names.append(n.text)
+	ok(pal_names.has(tr("GLYPH_STATMOD")) and pal_names.has(tr("GLYPH_ALLUNITS")), "the palette has Stat mod and All units")
+	# The Inspector shows a unit's passive bonus
+	var pl = game.rules.build_unit({"frame": "unit", "name": "Leader UI", "power": [val.call(1)], "hp": [val.call(4)],
+		"types": [], "triggers": [], "activate": [], "glyphs": [], "passive": [{"condition": [],
+		"effect": [gm.make("statmod"), gm.make("allunits"), val.call(1)]}]}, "me")
+	game.board.place(pl, 3, 4)
+	game.rules.checkpoint()
+	var buffed = null
+	for o in game.board.all_objects():
+		if o.has_method("set_bonus") and o.side() == "me" and o != pl and o.bonus.power == 1.0:
+			buffed = o
+	ok(buffed != null, "a unit of mine got +1 Power")
+	if buffed:
+		main._inspector.show_object(buffed.snapshot())
+		var plines: Array = main.get_node("%InspectLines").get_children().map(func(l): return l.text)
+		ok(plines.any(func(t): return t.contains("+1")), "Inspector: passive bonus line %s" % str(plines))
+	game.board.remove(pl)
+	game.rules.checkpoint()
 	frame_select.select(0)
 	frame_select.item_selected.emit(0)
 	d.clear()

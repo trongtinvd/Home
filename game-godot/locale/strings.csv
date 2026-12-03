@@ -10,8 +10,8 @@ STACK_IDLE,Idle
 BTN_SKIP_TARGET,Skip target
 STACK_EMPTY,Nothing on the stack. Drag cards into the spell zone and press Play.
 STACK_BOARD_RESET,Board reset.
-SPELL_ZONE_TITLE,"Spell zone (last in, first out)"
-SPELL_ZONE_EMPTY,Drop cards here. The last card added resolves first (top of the list).
+SPELL_ZONE_TITLE,Spell zone (oldest on top; the bottom one resolves first)
+SPELL_ZONE_EMPTY,"Drop cards here. A new spell goes below the others, and the bottom one resolves first."
 BTN_PLAY,▶ Play
 GRAVEYARD_TITLE,My graveyard
 BTN_ALL_TO_HAND,↩ All to hand
@@ -59,16 +59,13 @@ TESTS_TITLE,Tests
 BTN_RUN_TESTS,▶ Run tests
 LOG_READY,Sandbox ready. Your deck has {n} sample cards: press Draw on the action strip.
 LOG_DECK_EMPTY,Your deck is empty.
-LOG_HAND_FULL,Hand is full ({max}).
 LOG_DRAW,You draw {card}.
 LOG_PUT_ON_DECK,{card} put on top of your deck.
 LOG_BOARD_RESET,Board reset.
 LOG_TAKE_FROM_DECK,You take {card} from the deck.
-LOG_SPELL_ZONE_FULL,Spell zone is full ({max}).
 LOG_DECK_SHUFFLED,Deck shuffled.
 LOG_DECK_RESET,Deck reset to the sample cards.
 COUNT,({n})
-COUNT_OF,({n}/{max})
 CARD_GLYPHS_ONE,{n} glyph
 CARD_GLYPHS_MANY,{n} glyphs
 CARD_REMOVE_TOOLTIP,Back to hand
@@ -139,7 +136,7 @@ CAT_TARGET,Targets
 CAT_VALUE,Values
 GLYPH_UNKNOWN,(unknown node)
 GLYPH_SUMMON,Summon
-GLYPH_SUMMON_DESC,"Summon(Zone, Name, Power, HP). The basic summon: creates a creature with no species or abilities on the Zone target. Fails if there is no target or it is not an empty zone (a player, or a zone with a creature). Power and HP are rounded down; with 0 or less HP it enters and dies at once. For a unit from a unit card use Summon unit."
+GLYPH_SUMMON_DESC,"Summon(Zone, Name, Power, HP). The basic summon: creates a creature with no species or abilities on the Zone target, which must be a free zone of the caster's front row. Fails if there is no such target. Power and HP are rounded down; with 0 or less HP it enters and dies at once. For a unit from a unit card use Summon unit."
 GLYPH_MAGICDMG,Magic damage
 GLYPH_MAGICDMG_DESC,"Magic damage(Target, Damage). Deals Damage (rounded down) to the target. Gives 1 (success) or 0 (fail: no target, or an empty zone). 0 damage still counts as a success."
 GLYPH_THEN,Then
@@ -429,7 +426,7 @@ CARD_COPY_NAME,{card} copy
 CARD_COPY_NAME_N,{card} copy {n}
 FRAME_UNIT,Unit
 GLYPH_SUMMONUNIT,Summon unit
-GLYPH_SUMMONUNIT_DESC,"Summon unit(Card name, Zone). Summons the unit of a unit card (premade or saved): its Power, HP, species and abilities. The Zone must be a free zone of the caster's front row; otherwise it fails. The second unit made from the same card is named ""<name> #2"", and so on."
+GLYPH_SUMMONUNIT_DESC,"Summon unit(Zone, Card name). Summons the unit of a unit card (premade or saved): its Power, HP, species and abilities. The Zone must be a free zone of the caster's front row; otherwise it fails. The second unit made from the same card is named ""<name> #2"", and so on."
 GLYPH_REMOVEDMG,Remove damage
 GLYPH_REMOVEDMG_DESC,"Remove damage(Target, Amount). Takes damage off a unit or a spell on the spell zone, newest hits first. There is no healing: players use Gain life."
 GLYPH_GAINLIFE,Gain life
@@ -444,7 +441,6 @@ OPT_KIND_SPELL,Spell on the spell zone
 KIND_SPELL,spell
 TARGET_SPELL,the spell {name}
 UNIT_NUMBERED,{name} #{n}
-LOG_SUMMON_ZONE_TAKEN,"{card}: its zone is not free any more, the summon fails."
 LOG_SUMMON_NO_ZONE_FREE,"{card}: no free zone on the front row, the summon fails."
 LOG_SUMMON_NOT_FRONT,Summon unit fails: {target} is not a free zone of the front row.
 LOG_SUMMON_UNIT_NOT_FOUND,"Summon unit: there is no unit card named ""{card}"", it fails."
@@ -459,9 +455,8 @@ LOG_YOU_GAIN,You gain {n} life.
 LOG_OPP_GAINS,Opponent gains {n} life.
 LOG_ISTYPE,Is type: {target} is {species}? {v}
 LOG_NO_FRONT_ZONE,"{card}: no free zone on your front row, it can't be played."
-LOG_PLAY_CANCELLED,{card} stays in your hand.
 CHECK_EFFECT_IN_VALUE,"Abilities can't run here: this graph only works out a number (HP, Power or a condition)."
-CHECK_PICK_IN_VALUE,"Nothing asks the player in this graph: a Target picks at random, Choose gives 0."
+CHECK_PICK_IN_VALUE,Nothing may ask the player in this graph: Target and Choose aren't allowed here (Auto target is).
 CHECK_CAPSULE_UNIT,"""{card}"" is a unit card: summon it with Summon unit instead."
 CHECK_SUMMON_NOT_FOUND,"There is no premade or saved card named ""{card}""."
 CHECK_SUMMON_NOT_UNIT,"""{card}"" is not a unit card."
@@ -524,3 +519,53 @@ INSPECT_SPELL_HP,Spell HP: {hp}
 INSPECT_DAMAGE,Damage taken: {text}
 SOURCE_UNKNOWN,unknown
 GRAVE_UNIT,† {name}
+GLYPH_THISUNIT,This unit
+GLYPH_THISUNIT_DESC,"In a spell cast by a unit's trigger or activated ability (and in their conditions), and in a passive: the unit itself. Still readable after it died (its stats), but effects on a unit that left the board fail. Anywhere else: no target."
+GLYPH_SUBJECT,Event subject
+GLYPH_SUBJECT_DESC,"In a spell cast by a unit's trigger (and in that trigger's condition): what the event happened to: the unit summoned, damaged or killed, the spell played, resolved or countered, or the player damaged. Anywhere else: no target."
+LOG_SUMMON_BASIC_NOT_FRONT,Summon fails: {target} is not a free zone of the caster's front row.
+LOG_NOT_BOUND,{node}: means nothing here (This unit: only in a unit's abilities; Event subject: only in a trigger's). No target.
+LOG_TARGET_GONE,{target} is gone: nothing happens to it.
+LOG_TRIGGER_FIRES,{unit}'s trigger fires ({when}).
+LOG_TRIGGER_ENTERS,{card} goes on the spell zone.
+LOG_TRIGGER_SKIPPED,{card} is skipped.
+TRIGGER_ENTRY,{unit}'s trigger
+SORT_PROMPT,"Put your new triggered spells in order, then place them."
+SORT_TITLE,New triggers
+SORT_HINT,"Drag to reorder. The top one goes on the spell zone first, so it resolves later."
+SORT_PLACE,Place on the spell zone
+TRASH_LABEL,🗑
+TRASH_TOOLTIP,Drag an activated ability here to skip it. Triggers can't be skipped.
+TURN_PLAYER,Turn player
+TURN_ME,Me
+TURN_OPP,Opponent
+TURN_PLAYER_TOOLTIP,"There are no turns yet. When several triggers fire at once, the player whose turn it is NOT puts theirs on the spell zone first."
+LOG_TURN_PLAYER,Turn player: {who}.
+CARD_FROM_ABILITY,cast by {unit}
+ACTIVATED_ENTRY,{unit}: {ability}
+ABILITY_UNNAMED,Ability {n}
+ABILITY_MENU_TITLE,{unit}: activate
+ABILITY_MENU_NOT_NOW,"{text} (condition not met)"
+LOG_ACTIVATED,{card} is activated and goes on the spell zone.
+LOG_ACTIVATE_NOT_NOW,"{unit} can't use {ability} now: its condition is 0."
+CAT_PASSIVE,Passive
+GLYPH_STATMOD,Stat mod
+GLYPH_STATMOD_DESC,"Passives only. While the passive holds, its Target (a unit, a zone's first unit, or All units) gets Amount more of the chosen stat (Power or max HP; rounded down, may be negative). Lowering max HP below the damage taken kills the unit. Gives 1 if at least one unit got it."
+GLYPH_ALLUNITS,All units
+GLYPH_ALLUNITS_DESC,"A group: every creature of a side (mine / enemy / all, seen from the passive's unit; attached ones too), with or without This unit. Only Stat mod's Target takes it."
+PARAM_THIS_UNIT,This unit
+OPT_SELF_EXCLUDE,Leave it out
+OPT_SELF_INCLUDE,Include it
+LBL_STATMOD,Stat mod {stat}
+LBL_ALLUNITS,"All units: {group}, {self}"
+ALLUNITS_OTHER,others
+ALLUNITS_WITH_SELF,with this unit
+CHECK_EFFECT_IN_PASSIVE,"Passives can't cast or do one-shot effects (Summon, Magic damage...): use Stat mod. A triggered ability does one-shot effects."
+CHECK_PICK_IN_PASSIVE,Passives never ask the player: Target and Choose aren't allowed here (Auto target and All units are).
+CHECK_SUBJECT_IN_PASSIVE,Event subject means nothing in a passive (there is no event): it gives no target.
+CHECK_MODIFIER_OUTSIDE_PASSIVE,Stat mod only works in a unit's passive abilities.
+CHECK_GROUP_ONLY_STATMOD,All units is a group: only Stat mod's Target takes it.
+LOG_GROUP_ONLY_STATMOD,All units: only Stat mod reads a group. No target.
+LOG_STATMOD_NOT_PASSIVE,Stat mod only works in a passive: nothing happens.
+LOG_PASSIVE_STATS,"{name}'s passives: Power {power}, HP {hp}/{max}."
+INSPECT_PASSIVE_BONUS,"Passives: Power {power} (base {base_power}), max HP {hp} (base {base_hp})"

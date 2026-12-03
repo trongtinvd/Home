@@ -31,6 +31,31 @@ extends RefCounted
 ##     (the spell-zone entry that was resolving). No healing: Remove damage takes entries
 ##     off, Gain life gives players HP.
 ##   - Dead units go to the graveyard too (as a record, not a card).
+##
+## Triggers (phase 2, 2026-12-04):
+##   - emit(event, subject) at summoned, damaged, died, spell_played (a spell enters the spell
+##     zone), spell_resolved and countered. Every event goes into Game.history.
+##   - Each unit on the board (and a unit that just died, for its own "died") whose trigger
+##     has that `when`, whose `scope` (self / ally / enemy / any, seen from the unit) fits the
+##     subject and whose condition is non-zero CASTS A SPELL: an entry {from: "ability"} with
+##     the trigger's HP and effect, caster = the unit. It waits in Game.pending_triggers.
+##   - place_triggers() puts them on the spell zone as soon as possible: right after the
+##     spell that is resolving has finished (MTG style), or at once outside a play. Several
+##     at once: the player whose turn it is NOT goes first; the player sorts their own (a
+##     "sort" request, the UI's sorting zone), the opponent's bot keeps the order they fired in.
+##   - In such a spell, This unit and Event subject are bound (Game.bindings). Its targets
+##     are picked when it resolves, like any spell's. Resolved or countered, it disappears.
+##   - "mine" / "enemy" / You / Opponent are seen from the caster (Targets.perspective). The
+##     opponent's choices (targets, Choose, zones) are made by a simple bot: random targets,
+##     the first branch of a Choose.
+##   - No limit on chains: a trigger that keeps firing itself goes on forever. Avoiding such
+##     cards is the card maker's job (user, 2026-12-04).
+##
+## Activated abilities (phase 3, 2026-12-04): see activated_of / can_activate /
+## activated_entry below, and Game.activate.
+##
+## Passive abilities (phase 4, 2026-12-04): see checkpoint() below. A passive casts nothing;
+## while its condition holds, its Stat mod nodes add to units' Power / max HP.
 
 var game: Node
 var targets: Targets
@@ -52,6 +77,13 @@ var _source: Dictionary = {}
 var _no_prompts := false
 ## Set by eval_stat_graph: Game.game_log stays silent meanwhile.
 var quiet := false
+## What This unit / Event subject mean right now: {unit, subject} of the triggered spell that
+## is resolving (or whose condition is being checked). {} = not in a triggered spell.
+var _bound: Dictionary = {}
+## True while a passive's effect runs (checkpoint): Stat mod works, one-shot effects don't.
+var _passive := false
+## True while checkpoint() runs: a unit it kills doesn't start another one.
+var _in_checkpoint := false
 
 
 func _init(g: Node) -> void:
@@ -62,6 +94,8 @@ func _init(g: Node) -> void:
 # ---------- play ----------
 
 ## Resolve the spell zone, last in first out.  (JS: playAll)
+## After each spell, the triggers it set off go onto the spell zone (place_triggers) before
+## the next one resolves.
 func play_all() -> void:
 	if game.busy or game.over or game.queue.is_empty():
 		return
@@ -69,31 +103,48 @@ func play_all() -> void:
 	game.play_no += 1
 	game.game_log("LOG_PLAY_HEADER", "sys", {"n": game.play_no})
 	_calls = 0
-	for c in game.queue:  # cards put there without Game.to_queue (tests) get their HP now
+	for c in game.queue.duplicate():  # cards put there without Game.to_queue (tests) get their HP now
 		game.enter_spell_zone(c)
 	game.state()
-	while not game.queue.is_empty() and not game.over:
+	await place_triggers()
+	while not game.queue.is_empty() and not game.over and not aborting:
 		var card: Dictionary = game.queue.pop_back()
 		_source = card
+		_bound = game.bindings.get(card.card_id, {})
+		targets.perspective = card.get("caster_side", "me")
 		game.state()
 		game.emit_event({"type": "stack", "card": card, "message": "STACK_RESOLVING"})
 		game.game_log("LOG_RESOLVING", "sys", {"card": card.name})
 		var bad := CardFrames.errors(card)
+		var resolved := false
 		if bad:
 			game.game_log("LOG_FIZZLE_ILLEGAL", "hit", {"card": card.name, "error": bad[0]})
 		elif CardFrames.is_unit(card):
 			await resolve_unit_card(card)
+			resolved = true
 		else:
 			await run_glyphs(card.glyphs, card.name, card.get("pool", ""))
 			_chip(-1)
-		_source = {}
-		_leave_spell_zone(card)
+			resolved = true
 		if aborting:  # the board was reset during a pick: stop here
-			game.busy = false
-			return
+			break
+		if resolved:
+			emit("spell_resolved", card)
+		_source = {}
+		_bound = {}
+		targets.perspective = "me"
+		game.bindings.erase(card.card_id)
+		_leave_spell_zone(card)
+		checkpoint()
 		game.state()
 		_wait(1.0)
+		await place_triggers()
+	_source = {}
+	_bound = {}
+	targets.perspective = "me"
 	game.busy = false
+	if aborting:
+		return
 	if not game.over:
 		game.emit_event({"type": "stack", "card": {}, "message": "STACK_EMPTY"})
 	game.state()
@@ -126,10 +177,16 @@ func run_glyphs(list: Array, card_name := "", pool := "") -> float:
 ## asks the player, nothing is logged, and the play in progress (if any) is left as it was.
 ## A coroutine like everything here, but it never waits: stat_now() gives the number to
 ## callers that are not coroutines.
-func eval_stat_graph(list: Array, card_name := "", pool := "") -> float:
+## side: whose point of view (Targets.perspective; "" = as it is now). bound: This unit /
+## Event subject for a trigger's condition (null = as it is now).
+func eval_stat_graph(list: Array, card_name := "", pool := "", side := "", bound: Variant = null) -> float:
 	if list.is_empty():
 		return 0.0
-	var keep := [_last_target, _stack, _premade_only, _no_prompts, quiet]
+	var keep := [_last_target, _stack, _premade_only, _no_prompts, quiet, targets.perspective, _bound]
+	if side != "":
+		targets.perspective = side
+	if bound != null:
+		_bound = bound
 	_last_target = null
 	_stack = [card_name, card_name]  # 2 levels: no chips light up for these nodes
 	_premade_only = pool == "premade"
@@ -144,14 +201,16 @@ func eval_stat_graph(list: Array, card_name := "", pool := "") -> float:
 	_premade_only = keep[2]
 	_no_prompts = keep[3]
 	quiet = keep[4]
+	targets.perspective = keep[5]
+	_bound = keep[6]
 	return r
 
 
 ## eval_stat_graph for callers that are not coroutines (Game.to_queue, make_unit). Called by
 ## name, because GDScript insists on `await` for a direct call; it never waits, so the number
 ## is there at once.
-func stat_now(list: Array, card_name := "", pool := "") -> float:
-	var r: Variant = call("eval_stat_graph", list, card_name, pool)
+func stat_now(list: Array, card_name := "", pool := "", side := "", bound: Variant = null) -> float:
+	var r: Variant = call("eval_stat_graph", list, card_name, pool, side, bound)
 	return float(r) if (r is float or r is int) else 0.0
 
 
@@ -192,7 +251,10 @@ func eval_any(e: Variant) -> float:
 
 ## Run one ability or logic node. Abilities give 1 = success, 0 = fail.  (JS: execute)
 func execute(inst: Dictionary) -> float:
+	if _passive and Glyphs.category(inst.id) == "effect":
+		return 0.0  # passives change stats only (CardCheck makes this an error)
 	match inst.id:
+		"statmod": return await stat_mod(inst)
 		"summon": return 1.0 if await summon(inst) else 0.0
 		"summonunit": return 1.0 if await summon_unit(inst) else 0.0
 		"magicdmg": return 1.0 if await magic_damage(inst) else 0.0
@@ -217,13 +279,15 @@ func _child(e: Variant) -> float:
 	return await eval_any(e)
 
 
-## Summon(Zone, Name, Power, HP)
+## Summon(Zone, Name, Power, HP). Like every summon (2026-12-04), only a free zone of the
+## caster's front row will do.
 func summon(inst: Dictionary) -> int:
 	var tz: Variant = _arg(inst, 0)
 	if tz == null:
 		game.game_log("LOG_SUMMON_NO_ZONE", "dim")
 		return 0
-	var t: Variant = await eval_target(tz, Glyphs.name_of("summon"))
+	var limit := front_row_free(_caster_side())
+	var t: Variant = await eval_target(tz, Glyphs.name_of("summon"), limit)
 	if aborting:
 		return 0
 	if t == null:
@@ -235,6 +299,9 @@ func summon(inst: Dictionary) -> int:
 	if t.has_unit():
 		game.game_log("LOG_SUMMON_OCCUPIED", "dim", {"name": t.first_unit().name})
 		return 0
+	if not limit.call(t):
+		game.game_log("LOG_SUMMON_BASIC_NOT_FRONT", "dim", {"target": targets.describe(t)})
+		return 0
 	# Name may be empty; Power and HP round down (put a Math1 "Round up" node in front to round up); no HP minimum
 	var nm := str(await eval_expr(_arg(inst, 1), "str", ""))
 	var power := floorf(await eval_expr(_arg(inst, 2), "num", 1))
@@ -245,42 +312,51 @@ func summon(inst: Dictionary) -> int:
 		game.game_log("LOG_SUMMON_FILLED", "dim")
 		return 0
 	var u := Unit.new(nm, power, hp)
+	u.controller = _caster_side()
 	game.board.place(u, t.row, t.col)
 	game.game_log("LOG_SUMMON_APPEARS", "good",
 			{"name": _display_name(nm), "power": Glyphs.num_text(power), "hp": Glyphs.num_text(hp)})
 	_flash(t)
 	game.state()
-	if hp <= 0:  # it enters, then dies right away
-		_wait(0.5)
-		kill(u)
+	emit("summoned", u)
+	checkpoint()  # passives count it; at 0 HP (or less, after passives) it dies right away
 	_wait(0.5)
 	return 1  # summoned, even if it died at once
 
 
 # ---------- units from unit cards (2026-12-03) ----------
 
-## A unit card resolves: its unit appears on the zone picked when the card was played
-## (card.target_zone = [row, col]). Fails when that zone isn't free any more.
+## A unit card resolves: the player picks a free zone of the caster's front row now (like any
+## target, 2026-12-04) and its unit appears there. No free zone, or skipped: it fails (0).
 func resolve_unit_card(card: Dictionary) -> int:
-	var z: Variant = null
-	if card.has("target_zone"):
-		z = game.board.zone(card.target_zone[0], card.target_zone[1])
-	else:  # put on the spell zone without Game.to_queue (tests): pick the zone now
-		z = await choose_target(card.name, {"side": "any", "kind": "zone"}, false, front_row_free(_caster_side()))
-		if aborting:
-			return 0
-	if z == null or not front_row_free(_caster_side()).call(z):
-		game.game_log("LOG_SUMMON_ZONE_TAKEN" if z != null else "LOG_SUMMON_NO_ZONE_FREE", "dim", {"card": card.name})
+	var free := front_row_free(_caster_side())
+	var z: Variant = await choose_target(card.name, {"side": "any", "kind": "zone"}, false, free)
+	if aborting:
+		return 0
+	if z == null or not free.call(z):
+		game.game_log("LOG_SUMMON_NO_ZONE_FREE", "dim", {"card": card.name})
 		return 0
 	make_unit(card, z, card.card_id)
 	return 1
 
 
-## Summon unit(Card name, Zone): summon the unit of a unit card, looked up by name like a
-## Capsule. The zone must be a free zone of the caster's front row.
+## Summon unit(Zone, Card name): summon the unit of a unit card, looked up by name like a
+## Capsule. The zone (picked first, 2026-12-04) must be a free zone of the caster's front row.
 func summon_unit(inst: Dictionary) -> int:
-	var nm := str(await eval_expr(_arg(inst, 0), "str", "")).strip_edges()
+	var tz: Variant = _arg(inst, 0)
+	if tz == null:
+		game.game_log("LOG_SUMMON_NO_ZONE", "dim")
+		return 0
+	var limit := front_row_free(_caster_side())
+	var t: Variant = await eval_target(tz, Glyphs.name_of("summonunit"), limit)
 	if aborting:
+		return 0
+	var nm := str(await eval_expr(_arg(inst, 1), "str", "")).strip_edges()
+	if aborting:
+		return 0
+	if t == null or not limit.call(t):
+		game.game_log("LOG_SUMMON_NO_ZONE_FREE" if t == null else "LOG_SUMMON_NOT_FRONT", "dim",
+				{"card": nm, "target": targets.describe(t)})
 		return 0
 	var c := CardPools.find(nm, _premade_only) if nm != "" else {}
 	if c.is_empty():
@@ -294,53 +370,48 @@ func summon_unit(inst: Dictionary) -> int:
 	if bad:
 		game.game_log("LOG_CAPSULE_ILLEGAL", "dim", {"card": nm, "error": bad[0]})
 		return 0
-	var tz: Variant = _arg(inst, 1)
-	if tz == null:
-		game.game_log("LOG_SUMMON_NO_ZONE", "dim")
-		return 0
-	var limit := front_row_free(_caster_side())
-	var t: Variant = await eval_target(tz, Glyphs.name_of("summonunit"), limit)
-	if aborting:
-		return 0
-	if t == null or not limit.call(t):
-		game.game_log("LOG_SUMMON_NO_ZONE_FREE" if t == null else "LOG_SUMMON_NOT_FRONT", "dim",
-				{"card": nm, "target": targets.describe(t)})
-		return 0
 	make_unit(c, t, int(_source.get("card_id", -1)))
 	return 1
 
 
-## Make the unit of unit card `c` on zone z. Its name gets "#n" from the second unit made
-## from that card this game (dead ones count too): Cultist, Cultist #2, Cultist #3...
+## Make the unit of unit card `c` on zone z, for the caster, and say so (summoned fires).
 func make_unit(c: Dictionary, z: Zone, source_id: int) -> Unit:
+	var u := build_unit(c, _caster_side())
+	u.source_entry = source_id
+	game.board.place(u, z.row, z.col)
+	game.game_log("LOG_SUMMON_APPEARS", "good",
+			{"name": u.name, "power": Glyphs.num_text(u.power), "hp": Glyphs.num_text(u.max_hp)})
+	_flash(z)
+	game.state()
+	emit("summoned", u)
+	checkpoint()  # passives count it; at 0 HP (or less, after passives) it dies right away
+	_wait(0.5)
+	return u
+
+
+## A new unit from unit card `c`, controlled by `side`, not placed yet. Its name gets "#n"
+## from the second unit made from that card this game (dead ones count too): Cultist,
+## Cultist #2, Cultist #3... Its graphs are worked out from `side`'s point of view.
+func build_unit(c: Dictionary, side: String) -> Unit:
 	var pool: String = c.get("pool", "")
-	var power := floorf(stat_now(c.get("power", []), c.name, pool))
-	var hp := floorf(stat_now(c.get("hp", []), c.name, pool))
+	var power := floorf(stat_now(c.get("power", []), c.name, pool, side))
+	var hp := floorf(stat_now(c.get("hp", []), c.name, pool, side))
 	var n: int = game.unit_counts.get(c.name, 0) + 1
 	game.unit_counts[c.name] = n
 	var u := Unit.new(c.name if n == 1 else tr("UNIT_NUMBERED").format({"name": c.name, "n": n}), power, hp)
 	u.card_name = c.name
-	u.source_entry = source_id
+	u.pool = pool
 	u.types = c.get("types", []).duplicate()
 	for kind in ["triggers", "activate", "passive"]:
 		for a in c.get(kind, []):
 			u.abilities.append({"kind": {"triggers": "trigger", "activate": "activate"}.get(kind, "passive"),
 				"def": a.duplicate(true), "source": "base", "uses": 0})
-	u.controller = _caster_side()
-	game.board.place(u, z.row, z.col)
-	game.game_log("LOG_SUMMON_APPEARS", "good",
-			{"name": u.name, "power": Glyphs.num_text(power), "hp": Glyphs.num_text(hp)})
-	_flash(z)
-	game.state()
-	if hp <= 0:
-		_wait(0.5)
-		kill(u)
-	_wait(0.5)
+	u.controller = side
 	return u
 
 
-## "me" or "opp": who cast the spell that is resolving (always me for now: the opponent
-## has no cards yet; a unit's ability will cast for its controller).
+## "me" or "opp": who cast the spell that is resolving (a unit's trigger casts for its
+## controller; the opponent has no cards yet).
 func _caster_side() -> String:
 	return _source.get("caster_side", "me")
 
@@ -359,7 +430,7 @@ func remove_damage_node(inst: Dictionary) -> int:
 		game.game_log("LOG_MD_NO_TARGET_INPUT", "dim")
 		return 0
 	var t: Variant = await eval_target(ta, Glyphs.name_of("removedmg"))
-	if aborting:
+	if aborting or _gone(t):
 		return 0
 	if t is Zone:
 		t = t.first_unit()
@@ -415,7 +486,7 @@ func magic_damage(inst: Dictionary) -> int:
 		game.game_log("LOG_MD_NO_TARGET_INPUT", "dim")
 		return 0
 	var t: Variant = await eval_target(ta, Glyphs.name_of("magicdmg"))
-	if aborting:
+	if aborting or _gone(t):
 		return 0
 	if t == null:
 		game.game_log("LOG_MD_NO_TARGET", "dim")
@@ -537,6 +608,8 @@ func summary(e: Variant) -> String:
 func choose_branch(prompt: String, keys: Array[String], labels: Dictionary) -> String:
 	if _no_prompts:
 		return ""
+	if _bot():
+		return keys[0]
 	if game.test_picks != null:
 		while true:
 			if game.test_picks.is_empty():
@@ -618,11 +691,13 @@ func damage(t: Variant, amount: float) -> float:
 	if t is Player:
 		t.hp -= amt  # player HP can go below 0
 		game.game_log("LOG_YOU_TAKE" if t.who == "me" else "LOG_OPP_TAKES", "hit", {"n": Glyphs.num_text(amt)})
+		emit("damaged", t)
 	elif Targets.is_spell(t):
 		var entry := source_info()
 		entry["amount"] = amt
 		t.damage.append(entry)
 		game.game_log("LOG_SPELL_TAKES_DAMAGE", "hit", {"card": t.name, "n": Glyphs.num_text(amt)})
+		emit("damaged", t)
 		if Targets.spell_stat(t, "hp") <= 0:
 			counter(t)
 	else:
@@ -630,6 +705,7 @@ func damage(t: Variant, amount: float) -> float:
 		u.take_damage(amt, source_info())
 		_flash(game.board.zone(u.row, u.col))
 		game.game_log("LOG_TAKES_DAMAGE", "hit", {"name": u.name, "n": Glyphs.num_text(amt)})
+		emit("damaged", u)
 		if u.hp <= 0:
 			kill(u)
 	game.state()
@@ -654,6 +730,8 @@ func counter(card: Dictionary) -> void:
 			game.queue.remove_at(i)
 			break
 	game.game_log("LOG_SPELL_COUNTERED", "hit", {"card": card.name})
+	emit("countered", card)
+	game.bindings.erase(card.card_id)
 	_leave_spell_zone(card)
 	game.state()
 
@@ -669,6 +747,8 @@ func kill(u: Unit) -> void:
 		"object_id": u.object_id, "damage": u.damage.duplicate(true), "glyphs": []})
 	game.game_log("LOG_DIES", "hit", {"name": _display_name(u.name)})
 	game.state()
+	emit("died", u, [u])  # it isn't on the board any more, but its own "died" still fires
+	checkpoint()  # its passives stop
 
 
 ## Win / lose.  (JS: checkOver)
@@ -696,13 +776,20 @@ func eval_target(e: Variant, for_name: String, limit := Callable()) -> Variant:
 		return null
 	var t: Variant = null
 	match e.id:
-		"tme":
-			t = game.players.me
+		"tme":  # You / Opponent: seen from the caster
+			t = game.players[targets.perspective]
 		"topp":
-			t = game.players.opp
+			t = game.players[Targets.other(targets.perspective)]
+		"thisunit", "subject":  # bound in a spell cast by a unit's trigger (phase 2) or activated ability (phase 3)
+			t = _bound.get("unit" if e.id == "thisunit" else "subject")
+			if t == null:
+				game.game_log("LOG_NOT_BOUND", "dim", {"node": Glyphs.name_of(e.id)})
 		"copyt":
 			game.game_log("LOG_COPY_TARGET", "dim", {"target": targets.describe(_last_target)})
 			return _last_target
+		"allunits":  # a group: only Stat mod reads it (all_units)
+			game.game_log("LOG_GROUP_ONLY_STATMOD", "dim")
+			return null
 		_:
 			var ty: Variant = _arg(e, 0)
 			var f: Dictionary = ty.p.duplicate() if ty else {"side": "any", "kind": "any"}
@@ -721,7 +808,7 @@ func choose_target(for_name: String, f: Dictionary, random: bool, limit := Calla
 	if pool.is_empty():
 		game.game_log("LOG_NO_VALID_TARGET", "dim", {"name": for_name, "type": type_text})
 		return null
-	if random or _no_prompts:  # HP / Power graphs never ask: a Target picks at random there
+	if random or _no_prompts or _bot():  # HP / Power graphs never ask: a Target picks at random there
 		return pool.pick_random()
 	if game.test_picks != null:  # tests answer the prompts in order ("" = skip)  (JS: TEST_PICKS)
 		while true:
@@ -865,6 +952,295 @@ func eval_group(p: Dictionary) -> float:
 	var key := "LOG_GROUP_STAT" if (vals or p.get("agg") == "count") else "LOG_GROUP_STAT_EMPTY"
 	game.game_log(key, "dim", {"label": Glyphs.group_label(p), "v": _num3(out)})
 	return out
+
+
+# ---------- triggers (phase 2, 2026-12-04) ----------
+
+## Something happened. It goes into Game.history, and every unit with a matching trigger
+## casts its spell (into Game.pending_triggers; place_triggers puts them on the spell zone).
+## extra: units that listen though they are not on the board (a unit that just died).
+## Value graphs (HP, conditions) never set anything off: nothing happens while `quiet`.
+func emit(event: String, subject: Variant, extra: Array = []) -> void:
+	if quiet or aborting:
+		return
+	game.history.append({"event_id": game.history.size() + 1, "event": event, "subject": targets.describe(subject),
+		"subject_key": targets.key(subject), "source": source_info(), "play_no": game.play_no})
+	var listeners: Array = game.board.all_objects().filter(func(o): return o is Unit)
+	for u in extra:
+		if not listeners.has(u):
+			listeners.append(u)
+	for u: Unit in listeners:
+		for a in u.abilities:
+			if a.kind != "trigger" or a.def.get("when") != event:
+				continue
+			if not _in_scope(u, a.def.get("scope", "self"), subject):
+				continue
+			var bound := {"unit": u, "subject": subject}
+			var cond: Array = a.def.get("condition", [])
+			if not cond.is_empty() and stat_now(cond, u.card_name, u.pool, u.side(), bound) == 0.0:
+				continue
+			game.pending_triggers.append(_trigger_entry(u, a.def, bound, event))
+			game.game_log("LOG_TRIGGER_FIRES", "sys", {"unit": u.name, "when": CardFrames.when_text(event)})
+
+
+## Does the event's subject fit a trigger's scope, seen from unit u?
+##   self   u itself, or a spell u cast
+##   ally   anything else on u's side (units, spells, its player)
+##   enemy  anything on the other side
+##   any    everything
+func _in_scope(u: Unit, scope: String, subject: Variant) -> bool:
+	var is_self: bool = (subject is Unit and subject == u) \
+			or (Targets.is_spell(subject) and int(subject.get("caster_object", -1)) == u.object_id)
+	var side := targets.side_of(subject)
+	match scope:
+		"self": return is_self
+		"ally": return not is_self and side == u.side()
+		"enemy": return side != "" and side != u.side()
+		"any": return true
+	return false
+
+
+## The spell a trigger casts: a spell-zone entry like a card's, from "ability", with the
+## trigger's HP and effect. This unit / Event subject go into Game.bindings.
+func _trigger_entry(u: Unit, def: Dictionary, bound: Dictionary, event: String) -> Dictionary:
+	var c := {"card_id": game.next_card_id(), "name": tr("TRIGGER_ENTRY").format({"unit": u.name}),
+		"glyphs": Glyphs.clone(def.get("effect", [])), "frame": CardFrames.SPELL, "hp": Glyphs.clone(def.get("hp", [])),
+		"from": "ability", "caster_side": u.side(), "caster_object": u.object_id, "when": event, "skippable": false}
+	if u.pool != "":
+		c["pool"] = u.pool
+	game.bindings[c.card_id] = bound
+	return c
+
+
+## Put the waiting triggered spells on the spell zone, below what is there (they resolve
+## first). The player whose turn it is NOT goes first. My own are sorted by me when there
+## are two or more (or one I may skip); the bot keeps the opponent's in the order they fired.
+## Spells entering set off spell_played, so this repeats until nothing is waiting.
+func place_triggers() -> void:
+	while not game.pending_triggers.is_empty() and not aborting and not game.over:
+		var batch: Array = game.pending_triggers
+		game.pending_triggers = []
+		for side in [Targets.other(game.turn_player), game.turn_player]:
+			var mine: Array = batch.filter(func(c): return c.caster_side == side)
+			if mine.is_empty():
+				continue
+			var order := mine
+			if side == "me" and (mine.size() > 1 or mine.any(func(c): return c.get("skippable", false))):
+				order = await sort_entries(mine)
+				if aborting:
+					return
+			for c in order:
+				game.queue.push_back(c)
+				game.game_log("LOG_TRIGGER_ENTERS", "sys", {"card": c.name})
+				game.enter_spell_zone(c)
+			game.state()
+			_wait(0.5)
+
+
+## The player puts triggered spells in order (top = onto the spell zone first, so it resolves
+## later). Tests answer from Game.test_sorts. Returns the entries in order, without the ones
+## skipped (only skippable ones can be).
+func sort_entries(entries: Array) -> Array:
+	if game.test_picks != null:
+		if game.test_sorts.is_empty():
+			return entries
+		var ids: Variant = game.test_sorts.pop_front()  # card_ids, or a Callable(entries) -> card_ids
+		return _apply_order(entries, ids.call(entries) if ids is Callable else ids, [])
+	var no_keys: Array[String] = []
+	var request := TargetRequest.new(tr("SORT_PROMPT"), no_keys, {})
+	request.kind = "sort"
+	request.entries = entries.map(func(c): return c.duplicate(true))
+	game.choosing = request
+	game.emit_event({"type": "choose", "request": request})
+	var answer: String = await request.chosen
+	if aborting or answer == "":
+		return entries
+	return _apply_order(entries, request.order, request.trashed)
+
+
+func _apply_order(entries: Array, ids: Array, trashed: Array) -> Array:
+	var out := []
+	for id in ids:
+		for c in entries:
+			if c.card_id == int(id) and not out.has(c):
+				out.append(c)
+	for c in entries:
+		if out.has(c):
+			continue
+		if c.get("skippable", false) and trashed.any(func(id): return int(id) == c.card_id):
+			game.game_log("LOG_TRIGGER_SKIPPED", "dim", {"card": c.name})
+			game.bindings.erase(c.card_id)
+		else:
+			out.append(c)  # a trigger can't be skipped: it goes last
+	return out
+
+
+# ---------- activated abilities (phase 3, 2026-12-04) ----------
+# The player clicks their unit, picks one of its activated abilities from the menu beside it,
+# and the spell it casts goes STRAIGHT onto the spell zone (below the waiting ones, so it
+# resolves first), like a card dropped there: no sorting zone. Any time the game isn't busy,
+# even while spells wait. No limit on uses (no turns or costs yet). The bot doesn't activate.
+
+## Unit u's activated ability instances, in card order.
+func activated_of(u: Unit) -> Array:
+	return u.abilities.filter(func(a): return a.kind == "activate")
+
+
+## Can u use activated ability number `index` now? Its condition (empty = always), worked out
+## silently from u's side, with This unit = u.
+func can_activate(u: Unit, index: int) -> bool:
+	var list := activated_of(u)
+	if index < 0 or index >= list.size():
+		return false
+	var cond: Array = list[index].def.get("condition", [])
+	return cond.is_empty() or stat_now(cond, u.card_name, u.pool, u.side(), {"unit": u}) != 0.0
+
+
+## The spell an activated ability casts: like a trigger's (from "ability", gone when it
+## resolves or is countered), named "{unit}: {ability}". This unit is bound; Event subject isn't.
+func activated_entry(u: Unit, index: int) -> Dictionary:
+	var inst: Dictionary = activated_of(u)[index]
+	var def: Dictionary = inst.def
+	inst["uses"] = int(inst.get("uses", 0)) + 1
+	var c := {"card_id": game.next_card_id(),
+		"name": tr("ACTIVATED_ENTRY").format({"unit": u.name, "ability": ability_name(def, index)}),
+		"glyphs": Glyphs.clone(def.get("effect", [])), "frame": CardFrames.SPELL, "hp": Glyphs.clone(def.get("hp", [])),
+		"from": "ability", "caster_side": u.side(), "caster_object": u.object_id, "activated": true}
+	if u.pool != "":
+		c["pool"] = u.pool
+	game.bindings[c.card_id] = {"unit": u}
+	return c
+
+
+## An activated ability's name, or "Ability n" when it has none.
+static func ability_name(def: Dictionary, index: int) -> String:
+	var nm: String = def.get("name", "")
+	return nm if nm.strip_edges() != "" else TranslationServer.translate("ABILITY_UNNAMED").format({"n": index + 1})
+
+
+# ---------- passive abilities (phase 4, 2026-12-04) ----------
+# A passive = {condition, effect}. It casts no spell. At every CHECKPOINT (after a spell
+# leaves the spell zone, a summon, a death, a board reset and each player action) the whole
+# board is worked out again from scratch:
+#   1. every unit's bonuses go back to 0;
+#   2. units in a fixed order, oldest first (object_id), each passive in card order: if its
+#      condition (empty = always) is non-zero, its effect runs and each Stat mod adds its
+#      amount to its targets' bonus. Later passives SEE earlier ones' bonuses (user,
+#      2026-12-04), so the order matters; one pass, so no passive can loop;
+#   3. units at 0 HP or less (max HP went down) die; their passives stop, so it starts over.
+# Conditions and effects are worked out silently (no prompts, no log lines, no triggers);
+# afterwards one log line per unit whose Power / max HP changed.
+
+## Work out every passive on the board again (see above). Safe to call any time.
+func checkpoint() -> void:
+	if _in_checkpoint or aborting:
+		return
+	_in_checkpoint = true
+	var changed := false
+	while true:
+		var units: Array = game.board.all_objects().filter(func(o): return o is Unit)
+		units.sort_custom(func(a, b): return a.object_id < b.object_id)
+		var before := {}
+		for u: Unit in units:
+			before[u] = [u.power, u.max_hp, u.bonus.duplicate()]
+			u.bonus = {"power": 0.0, "maxhp": 0.0}  # direct: no `changed` signal yet
+		for u: Unit in units:
+			for a in u.abilities:
+				if a.kind == "passive":
+					_run_passive(u, a.def)
+		for u: Unit in units:
+			if u.bonus != before[u][2]:
+				u.changed.emit()
+			if u.power != before[u][0] or u.max_hp != before[u][1]:
+				changed = true
+				game.game_log("LOG_PASSIVE_STATS", "sys", {"name": u.name, "power": Glyphs.num_text(u.power),
+						"hp": Glyphs.num_text(u.hp), "max": Glyphs.num_text(u.max_hp)})
+		var dead: Array = units.filter(func(u): return u.hp <= 0)
+		if dead.is_empty() or aborting:
+			break
+		for u in dead:
+			kill(u)  # inside a checkpoint: no new one; the loop goes round again
+		changed = true
+	_in_checkpoint = false
+	if changed:
+		game.state()
+
+
+## One passive of unit u: its condition, then (if non-zero) its effect, both silently, from
+## u's side, with This unit = u.
+func _run_passive(u: Unit, def: Dictionary) -> void:
+	var bound := {"unit": u}
+	var cond: Array = def.get("condition", [])
+	if not cond.is_empty() and stat_now(cond, u.card_name, u.pool, u.side(), bound) == 0.0:
+		return
+	var eff: Array = def.get("effect", [])
+	if eff.is_empty():
+		return
+	var keep := _passive
+	_passive = true
+	stat_now(eff, u.card_name, u.pool, u.side(), bound)
+	_passive = keep
+
+
+## Stat mod(Target, Amount): while the passive holds, its target(s) get Amount (rounded
+## down; may be negative) more of the chosen stat (Power or max HP). The target may be All
+## units (a group), This unit, a zone (its first unit)... Gives 1 if at least one unit got
+## it. Outside a passive it does nothing (0).
+func stat_mod(inst: Dictionary) -> float:
+	if not _passive:
+		game.game_log("LOG_STATMOD_NOT_PASSIVE", "dim")
+		return 0.0
+	var stat: String = inst.p.get("stat", "power")
+	if not stat in ["power", "maxhp"]:
+		return 0.0
+	var ta: Variant = _arg(inst, 0)
+	if ta == null:
+		return 0.0
+	var units: Array = []
+	if ta.id == "allunits":
+		units = all_units(ta.p)
+	else:
+		var t: Variant = await eval_target(ta, Glyphs.name_of("statmod"))
+		if t is Zone:
+			t = t.first_unit()
+		if t is Unit and game.board.all_objects().has(t):
+			units = [t]
+	if units.is_empty():
+		return 0.0
+	var amt := floorf(await eval_expr(_arg(inst, 1), "num", 0))
+	for u: Unit in units:
+		var b := u.bonus.duplicate()
+		b[stat] = float(b.get(stat, 0.0)) + amt
+		u.bonus = b
+	return 1.0
+
+
+## All units: every creature of a group ("mine" / "enemy" / "all", seen from the caster),
+## attached ones too; p.self = "exclude" leaves This unit out.
+func all_units(p: Dictionary) -> Array:
+	var out := targets.creatures(p.get("group", "mine"))
+	if p.get("self", "exclude") == "exclude":
+		var me: Variant = _bound.get("unit")
+		out = out.filter(func(u): return u != me)
+	return out
+
+
+## Is the opponent's bot making this choice? (The caster of what resolves is the opponent.)
+func _bot() -> bool:
+	return targets.perspective == "opp"
+
+
+## A bound target (This unit, Event subject) that has left: a dead unit, a spell that is off
+## the spell zone. Its stats can still be read; effects on it fail.
+func _gone(t: Variant) -> bool:
+	var gone := false
+	if t is BoardObject:
+		gone = not game.board.all_objects().has(t)
+	elif Targets.is_spell(t):
+		gone = not game.queue.any(func(c): return c.card_id == t.card_id)
+	if gone:
+		game.game_log("LOG_TARGET_GONE", "dim", {"target": targets.describe(t)})
+	return gone
 
 
 # ---------- helpers ----------

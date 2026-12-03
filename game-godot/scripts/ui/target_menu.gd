@@ -2,6 +2,8 @@ class_name TargetMenu
 extends PanelContainer
 ## The little menu that opens to the right of a unit card while picking a target, when
 ## the card has attached objects that can be picked (a pilot, a sword...).
+## Also (phase 3, 2026-12-04) the activated-ability menu beside my unit when nothing is being
+## picked: entries can be greyed out (disabled) and carry a tooltip.
 ##   only attachments can be picked     -> opens when the mouse moves onto the card (or on click)
 ##   the card AND attachments can be    -> opens on click, listing all of them
 ## main.gd builds it in code and decides when to open it; the menu only reports the pick.
@@ -21,7 +23,8 @@ func _ready() -> void:
 	add_child(margin)
 
 
-## entries: [[key, text], ...]. at: the menu's top-left corner (global position).
+## entries: [[key, text], ...] or [[key, text, disabled, tooltip], ...].
+## at: the menu's top-left corner (global position).
 func open(title: String, entries: Array, at: Vector2) -> void:
 	for child in _list.get_children():
 		_list.remove_child(child)
@@ -33,6 +36,9 @@ func open(title: String, entries: Array, at: Vector2) -> void:
 	for e in entries:
 		var b := Button.new()
 		b.text = e[1]
+		b.disabled = e.size() > 2 and e[2]
+		if e.size() > 3:
+			b.tooltip_text = e[3]
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(_on_pressed.bind(e[0]))
 		_list.add_child(b)

@@ -121,9 +121,9 @@ func register() -> void:
 	test("Fork (premade): damage or a summoned Wolf", func():
 		await play(sample("Fork"), ["branch:0"])
 		eq(hp("opp"), 95, "5 damage")
-		var left: int = await play(sample("Fork"), ["branch:1", zone_key(3, 0)])
+		var left: int = await play(sample("Fork"), ["branch:1", zone_key(2, 0)])
 		eq(left, 0, "branch + zone picked")
-		ok(unit_at(3, 0) != null and unit_at(3, 0).name == "Wolf", "a Wolf"))
+		ok(unit_at(2, 0) != null and unit_at(2, 0).name == "Wolf", "a Wolf"))
 
 	test("Finisher (premade): 10 damage only under 20 HP", func():
 		await play(sample("Finisher"))

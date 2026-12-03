@@ -11,7 +11,8 @@ extends Node
 ##     "stack_message"  ev.message: only the stack bar's text
 ##     "chip"           ev.index: light up that glyph chip of the resolving card (JS: hi())
 ##     "flash"          ev.zone = [row, col]: flash a zone                  (JS: flashCell())
-##     "choose"         ev.request (TargetRequest): the rules wait for a target pick
+##     "choose"         ev.request (TargetRequest): the rules wait for a target pick, a Choose
+##                      branch, or (kind "sort", phase 2) the order of new triggered spells
 ## The logic doesn't wait for the UI: a Play resolves at once and the UI replays the
 ## events at its own pace (scripts/ui/event_player.gd).
 
@@ -22,16 +23,17 @@ const NAMES := ["ROW_OPP_BACK", "ROW_OPP_FRONT", "ROW_MY_FRONT", "ROW_MY_BACK"]
 const ROWS := 4
 const COLS := 5
 const START_HP := 100
-const HAND_MAX := 12
-const QUEUE_MAX := 8
+# (No hand limit since 2026-12-04.)
 
 # ---------- state (JS: the S object) ----------
 var board := Board.new(ROWS, COLS)    ## the zones and everything on them (scripts/logic/board/)
 var players := {"me": Player.new("me", START_HP), "opp": Player.new("opp", START_HP)}
 var hand: Array = []                  ## cards in hand: {card_id, name, glyphs, frame fields (CardFrames)}
-## Spell zone; resolves last in, first out (pop_back). Each card here also carries
-## (enter_spell_zone): max_hp, damage (its ledger), from ("card"), caster_side ("me") and,
-## for a unit card, target_zone [row, col]. Magic damage can hit them ("spell:<card_id>").
+## Spell zone; resolves last in, first out (pop_back). Shown oldest on top: a new spell goes
+## BELOW the others, so the waiting ones never move (2026-12-04). Each card here also carries
+## (enter_spell_zone): max_hp, damage (its ledger), from ("card" | "ability"), caster_side
+## ("me" | "opp"). A spell cast by a unit's trigger also has caster_object (the unit's
+## object_id) and when (the event). Magic damage can hit them ("spell:<card_id>").
 var queue: Array = []
 ## Graveyard: resolved and countered cards, and dead units as records {kind: "unit", ...}.
 var gy: Array = []
@@ -42,6 +44,18 @@ var play_no := 0
 ## Units made from each unit card this game, dead ones included: card name -> count.
 ## The second Cultist is "Cultist #2" (Rules.make_unit). Reset with the board.
 var unit_counts := {}
+## Phase 2 (triggers, 2026-12-04):
+## Whose turn it is ("me" | "opp"). There are no turns yet: a sandbox setting. When several
+## triggers fire at once, the player whose turn it is NOT puts theirs on the spell zone first.
+var turn_player := "me"
+## Every event so far (Rules.emit): {event_id, event, subject, subject_key, source, play_no}.
+var history: Array = []
+## Triggered spells waiting to go onto the spell zone (Rules.place_triggers puts them there
+## as soon as the spell that is resolving has finished, or right away outside a play).
+var pending_triggers: Array = []
+## card_id of a triggered spell -> {unit, subject}: what This unit / Event subject mean in it.
+## Live objects, so kept here and not on the card (snapshots stay plain values).
+var bindings := {}
 var speed := 350                      ## ms per "wait" step; the UI's event player uses it (JS: speed)
 ## Tests (phase 12) switch this on: no events go to the UI at all, so the screen keeps
 ## showing your game while the tests play on their own board.
@@ -57,6 +71,10 @@ var choosing: TargetRequest = null
 ## Tests: answers for target prompts, as target keys ("zone:2:0", "obj:5", "player:opp",
 ## "" = skip). null = ask the player.  (JS: TEST_PICKS)
 var test_picks: Variant = null
+## Tests: answers for trigger sorting, each an Array of card_ids (top first) or a
+## Callable(entries) -> card_ids. Used only while test_picks is set; none left = keep the
+## order they fired in.
+var test_sorts: Array = []
 
 ## Card ids. Called card_id (not uid) so they aren't confused with Godot's resource UIDs.
 var _next_card_id := 1
@@ -125,7 +143,7 @@ func snapshot() -> Dictionary:
 		# The spell zone's cards change while waiting (their damage ledger): copy them whole.
 		"hand": hand.duplicate(), "queue": queue.duplicate(true),
 		"gy": gy.duplicate(), "deck": deck.duplicate(),
-		"busy": busy, "over": over,
+		"busy": busy, "over": over, "turn_player": turn_player,
 	}
 
 
@@ -146,6 +164,9 @@ func run_action(a: Dictionary) -> void:
 		"reset_deck": reset_deck_to_samples()
 		"add_to_hand": add_to_hand(a.card)
 		"add_to_deck": add_to_deck(a.card)
+		"activate": activate(a.object_id, a.index)
+	if a.type != "play":
+		rules.checkpoint()  # passives may read the hand, the graveyard... (phase 4)
 
 
 ## Play button: resolve the spell zone.  (JS: playAll)
@@ -165,6 +186,25 @@ func choose_target(key: String) -> void:
 	request.chosen.emit(key if request.allows(key) else "")
 
 
+## The player sorted new triggered spells (a "sort" request): `order` = their card_ids, top
+## (goes on the spell zone first) to bottom; `trashed` = skipped ones (only those the request
+## lets be skipped; triggers can't). The play continues right inside this call.
+func choose_sort(order: Array, trashed: Array = []) -> void:
+	var request := choosing
+	if request == null or request.kind != "sort":
+		return
+	choosing = null
+	request.order = order.duplicate()
+	request.trashed = trashed.duplicate()
+	request.chosen.emit("sorted")
+
+
+## Sandbox setting: whose turn it is.
+func set_turn_player(who: String) -> void:
+	turn_player = who
+	state()
+
+
 # ---------- board ----------
 ## Spawn the stage: empty board plus the sample units.  (JS: resetBoard)
 ## Also stops a play that waits for a target pick (its card goes to the graveyard).
@@ -177,6 +217,9 @@ func reset_board() -> void:
 		choose_target("")
 		rules.aborting = false
 	board.clear()
+	pending_triggers = []
+	bindings = {}
+	history = []
 	players = {"me": Player.new("me", START_HP), "opp": Player.new("opp", START_HP)}
 	over = false
 	busy = false
@@ -191,6 +234,7 @@ func reset_board() -> void:
 	board.place(Unit.new("Squire", 2, 6), 2, 3)
 	if demo_attachments:
 		_spawn_demo_attachments()
+	rules.checkpoint()  # passives of the stage's units (phase 4)
 	state()
 
 
@@ -198,11 +242,15 @@ func reset_board() -> void:
 ##   a Pilot (unit) inside the opponent's Totem: both are creatures -> menu with both
 ##   a Pilot inside a Mech hull (not a creature): only the pilot is -> hover menu
 ##   a Sword (plain object) on my Squire
+## And (phase 2) a Hex Sentry for the opponent, to see the opponent's triggers fire.
 func _spawn_demo_attachments() -> void:
 	board.attach(Unit.new("Pilot", 1, 3), board.zone(0, 2).first_unit())
 	var hull: BoardObject = board.place(BoardObject.new("Mech hull"), 0, 0)
 	board.attach(Unit.new("Pilot", 2, 4), hull)
 	board.attach(BoardObject.new("Sword"), board.zone(2, 3).first_unit())
+	var sentry := CardPools.find("Hex Sentry")
+	if not sentry.is_empty():
+		board.place(rules.build_unit(sentry, "opp"), 0, 3)
 
 
 # ---------- sample deck ----------
@@ -251,13 +299,24 @@ func samples() -> Array:
 			[{"when": "summoned", "scope": "self", "hp": [_v(1)], "condition": [], "effect": [_i("magicdmg"), _i("topp"), _v(1)]}])],
 		["Barn Owl", [], _unit(1, 2, ["Tyto alba"], [],
 			[{"name": "Swoop", "hp": [_v(1)], "condition": [], "effect": [_i("magicdmg"), _i("manual"), _t("enemy", "creature"), _v(1)]}])],
-		["Call the Pack", [_i("and"), _i("summonunit"), _s("Grey Wolf"), _i("auto"), _t("mine", "empty"),
-			_i("summonunit"), _s("Grey Wolf"), _i("auto"), _t("mine", "empty")], _hp(2)],
+		["Call the Pack", [_i("and"), _i("summonunit"), _i("auto"), _t("mine", "empty"), _s("Grey Wolf"),
+			_i("summonunit"), _i("auto"), _t("mine", "empty"), _s("Grey Wolf")], _hp(2)],
 		["Spell Snap", [_i("magicdmg"), _i("manual"), _t("any", "spell"), _v(3)], _hp(1)],
 		["Mend", [_i("removedmg"), _i("manual"), _t("mine", "creature"), _v(3)], _hp(1)],
 		["Second Wind", [_i("gainlife"), _i("tme"), _v(5)], _hp(1)],
 		["Beast Bane", [_i("if"), _i("istype"), _i("manual"), _t("enemy", "creature"), _s("Mammalia"),
 			_i("magicdmg"), _i("copyt"), _v(5), _i("magicdmg"), _i("copyt"), _v(1)], _hp(1)],
+		# Triggers (phase 2, 2026-12-04)
+		["Herald", [], _unit(1, 3, ["Homo sapiens"],
+			[{"when": "summoned", "scope": "ally", "hp": [_v(1)], "condition": [], "effect": [_i("gainlife"), _i("tme"), _v(1)]}])],
+		["Hex Sentry", [], _unit(1, 4, ["Corvus corax"],
+			[{"when": "spell_resolved", "scope": "enemy", "hp": [_v(1)], "condition": [], "effect": [_i("magicdmg"), _i("topp"), _v(1)]}])],
+		# Passives (phase 4, 2026-12-04)
+		["Pack Leader", [], _unit(2, 4, ["Canis lupus"], [], [],
+			[{"condition": [], "effect": [_i("statmod", {"stat": "power"}), _i("allunits", {"group": "mine", "self": "exclude"}), _v(1)]}])],
+		["Oathkeeper", [], _unit(2, 4, ["Homo sapiens"], [], [],
+			[{"condition": [_i("math2", {"op": "lt"}), _i("value", {"mode": "stat", "stat": "hp"}), _i("tme"), _v(20)],
+				"effect": [_i("statmod", {"stat": "maxhp"}), _i("thisunit"), _v(3)]}])],
 	]
 
 
@@ -290,9 +349,6 @@ func draw_top() -> bool:
 	if deck.is_empty():
 		game_log("LOG_DECK_EMPTY", "dim")
 		return false
-	if hand.size() >= HAND_MAX:
-		game_log("LOG_HAND_FULL", "dim", {"max": HAND_MAX})
-		return false
 	var c: Dictionary = deck.pop_back()
 	hand.push_back(c)
 	game_log("LOG_DRAW", "good", {"card": c.name})
@@ -312,69 +368,93 @@ func _index_of(cards: Array, card: Dictionary) -> int:
 	return -1
 
 
-## Hand -> top of the spell zone.  (JS: toQueue in designer.js)
-## A unit card first asks for a free zone of my front row, where its unit will appear: the
-## same pick as a target (Game.choosing), so this is a coroutine and Game is busy meanwhile.
-## Skipped, or no free zone: the card stays in the hand.
+## Hand -> the spell zone (below the spells already waiting: it resolves first).
+## (JS: toQueue in designer.js)
+## The simulator just does it (2026-12-04): a unit card picks its zone when it resolves, and
+## refusing a summon card while my front row is full is the UI's job (main.gd).
+## Its spell_played triggers go onto the spell zone right after it (Rules.place_triggers):
+## that may ask the player to sort them, so this is a coroutine and Game is busy meanwhile.
 func to_queue(card: Dictionary) -> bool:
 	if busy:
 		return false
 	var i := _index_of(hand, card)
 	if i < 0:
 		return false
-	if queue.size() >= QUEUE_MAX:
-		game_log("LOG_SPELL_ZONE_FULL", "dim", {"max": QUEUE_MAX})
-		return false
-	var c: Dictionary = hand[i]
-	if CardFrames.is_unit(c):
-		var free := rules.front_row_free("me")
-		if not board.zones().any(free):
-			game_log("LOG_NO_FRONT_ZONE", "dim", {"card": c.name})
-			return false
-		busy = true
-		state()
-		var z: Variant = await rules.choose_target(c.name, {"side": "mine", "kind": "empty"}, false, free)
-		busy = false
-		if rules.aborting:
-			return false
-		if z == null:
-			game_log("LOG_PLAY_CANCELLED", "dim", {"card": c.name})
-			state()
-			return false
-		c["target_zone"] = [z.row, z.col]
-		i = _index_of(hand, c)
-	queue.push_back(hand.pop_at(i))
+	var c: Dictionary = hand.pop_at(i)
+	queue.push_back(c)
 	enter_spell_zone(c)
 	state()
+	if not pending_triggers.is_empty():
+		busy = true
+		await rules.place_triggers()
+		busy = false
+		state()
 	return true
+
+
+## Phase 3 (2026-12-04): unit `object_id` uses its activated ability number `index` (in card
+## order). The spell it casts goes straight onto the spell zone, below the waiting ones (it
+## resolves first), with the ability's HP; then its spell_played triggers are placed, like
+## to_queue. Refused (false, logged) while busy, when the unit is gone or the condition is 0.
+## The simulator lets any unit do it; the UI only offers my units'.
+func activate(object_id: int, index: int) -> bool:
+	if busy or over:
+		return false
+	var u: Variant = rules.targets.from_key("obj:%d" % object_id)
+	if not (u is Unit):
+		return false
+	if not rules.can_activate(u, index):
+		if index >= 0 and index < rules.activated_of(u).size():
+			game_log("LOG_ACTIVATE_NOT_NOW", "dim", {"unit": u.name,
+					"ability": Rules.ability_name(rules.activated_of(u)[index].def, index)})
+		return false
+	var c := rules.activated_entry(u, index)
+	queue.push_back(c)
+	game_log("LOG_ACTIVATED", "sys", {"card": c.name})
+	enter_spell_zone(c)
+	state()
+	if not pending_triggers.is_empty():
+		busy = true
+		await rules.place_triggers()
+		busy = false
+		state()
+	return true
+
+
+## For the UI's ability menu: can unit `object_id` use activated ability `index` right now?
+func can_activate(object_id: int, index: int) -> bool:
+	var u: Variant = rules.targets.from_key("obj:%d" % object_id)
+	return u is Unit and not busy and not over and rules.can_activate(u, index)
 
 
 ## A card arrives on the spell zone: its HP is worked out now (CardFrames: a spell's hp
 ## graph; a unit card's spell HP is its unit's hp graph) and its damage ledger starts empty.
-## Already there (has max_hp): nothing changes.
+## Then spell_played fires (phase 2). Already there (has max_hp): nothing happens.
 func enter_spell_zone(c: Dictionary) -> void:
 	if c.has("max_hp"):
 		return
 	c["from"] = c.get("from", "card")
 	c["caster_side"] = c.get("caster_side", "me")
 	c["damage"] = []
-	c["max_hp"] = floorf(rules.stat_now(c.get("hp", []), c.name, c.get("pool", "")))
+	c["max_hp"] = floorf(rules.stat_now(c.get("hp", []), c.name, c.get("pool", ""),
+			c.caster_side, bindings.get(c.card_id, {})))
+	rules.emit("spell_played", c)
 
 
 ## The spell-zone fields come off a card that goes back to the hand.
 func _leave_entry(c: Dictionary) -> Dictionary:
-	for k in ["max_hp", "damage", "from", "caster_side", "target_zone"]:
+	for k in ["max_hp", "damage", "from", "caster_side"]:
 		c.erase(k)
 	return c
 
 
 ## Spell zone -> hand (the ✕ on a queued card).  (JS: the x callback in render.js)
-## Like the web version this doesn't check the hand limit: the card came from the hand.
+## Only cards go back; a spell cast by a unit's ability has no card to take.
 func queue_to_hand(card: Dictionary) -> bool:
 	if busy:
 		return false
 	var i := _index_of(queue, card)
-	if i < 0:
+	if i < 0 or queue[i].get("from", "card") != "card":
 		return false
 	hand.push_back(_leave_entry(queue.pop_at(i)))
 	state()
@@ -395,9 +475,9 @@ func hand_to_deck_top(card: Dictionary) -> bool:
 
 
 ## Take a chosen card out of the deck into the hand (double-click in the deck list).
-## Silent when busy or the hand is full, like the web version.  (JS: d.ondblclick in render.js)
+## Silent when busy.  (JS: d.ondblclick in render.js)
 func take_from_deck(card: Dictionary) -> bool:
-	if busy or hand.size() >= HAND_MAX:
+	if busy:
 		return false
 	var i := _index_of(deck, card)
 	if i < 0:
@@ -408,13 +488,13 @@ func take_from_deck(card: Dictionary) -> bool:
 	return true
 
 
-## Every card of the graveyard back to the hand, oldest first, until the hand is full.
+## Every card of the graveyard back to the hand, oldest first.
 ## Dead units stay: they are records, not cards.  (JS: #gyBack)
 func gy_to_hand() -> void:
 	if busy:
 		return
 	var i := 0
-	while i < gy.size() and hand.size() < HAND_MAX:
+	while i < gy.size():
 		if gy[i].get("kind") == "unit":
 			i += 1
 		else:
@@ -439,9 +519,6 @@ func add_to_hand(card: Dictionary) -> bool:
 	var errors := CardFrames.errors(card, card.get("pool", ""))
 	if errors:
 		game_log("LOG_ILLEGAL_CARD", "hit", {"error": errors[0]})
-		return false
-	if hand.size() >= HAND_MAX:
-		game_log("LOG_HAND_FULL", "dim", {"max": HAND_MAX})
 		return false
 	hand.push_back(card)
 	game_log("LOG_ASSEMBLED", "sys", {"card": card.name})

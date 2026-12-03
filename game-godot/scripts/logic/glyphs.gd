@@ -17,12 +17,14 @@ extends Node
 ## Categories, in palette order: [id, title key].  (JS: CATS)
 ## "logic" (2026-12-03): the nodes that combine abilities and values (Then, If, And, All,
 ## Any, Choose, Capsule). They run like abilities; only the palette groups them apart.
-const CATS := [["effect", "CAT_EFFECT"], ["logic", "CAT_LOGIC"], ["target", "CAT_TARGET"], ["value", "CAT_VALUE"]]
+## "passive" (phase 4, 2026-12-04): modifier nodes, only legal in a unit's passive abilities.
+const CATS := [["effect", "CAT_EFFECT"], ["logic", "CAT_LOGIC"], ["passive", "CAT_PASSIVE"], ["target", "CAT_TARGET"], ["value", "CAT_VALUE"]]
 
 ## Category colors (from base.css), for chips and the palette.
 const CAT_COLORS := {
 	"effect": Color("#e5534b"),
 	"logic": Color("#e5534b"),
+	"passive": Color("#3fb950"),
 	"target": Color("#4c9aff"),
 	"value": Color("#f778ba"),
 }
@@ -43,11 +45,16 @@ const DEFS := {
 	"any": {"c": "logic"},
 	"choose": {"c": "logic"},
 	"capsule": {"c": "logic"},
+	# Passives (phase 4, 2026-12-04): Stat mod changes a stat while its passive holds.
+	"statmod": {"c": "passive"},
 	"manual": {"c": "target"},
 	"auto": {"c": "target"},
 	"tme": {"c": "target"},
 	"topp": {"c": "target"},
 	"copyt": {"c": "target"},
+	"thisunit": {"c": "target"},
+	"subject": {"c": "target"},
+	"allunits": {"c": "target"},
 	"objtype": {"c": "target"},
 	"value": {"c": "value"},
 	"string": {"c": "value"},
@@ -66,6 +73,19 @@ const STAT_OPTIONS := [["hp", "STAT_NAME_HP"], ["power", "STAT_NAME_POWER"], ["m
 ## "show" is optional: a lambda that gets the node's p and says whether the field is visible.
 ## (It has to be a var, not a const: lambdas are not constant values.)
 var PARAMS := {
+	# Stat mod (phase 4): which stat a passive changes.
+	"statmod": [
+		{"key": "stat", "label": "PARAM_STAT", "default": "power", "type": "select",
+			"options": [["power", "STAT_NAME_POWER"], ["maxhp", "STAT_NAME_MAXHP"]]},
+	],
+	# All units (phase 4): every creature of a side, seen from the passive's unit; with or
+	# without that unit itself.
+	"allunits": [
+		{"key": "group", "label": "PARAM_GROUP", "default": "mine", "type": "select",
+			"options": [["mine", "OPT_GROUP_MINE"], ["enemy", "OPT_GROUP_ENEMY"], ["all", "OPT_GROUP_ALL"]]},
+		{"key": "self", "label": "PARAM_THIS_UNIT", "default": "exclude", "type": "select",
+			"options": [["exclude", "OPT_SELF_EXCLUDE"], ["include", "OPT_SELF_INCLUDE"]]},
+	],
 	"objtype": [
 		{"key": "side", "label": "PARAM_SIDE", "default": "enemy", "type": "select",
 			"options": [["any", "OPT_SIDE_ANY"], ["enemy", "OPT_SIDE_ENEMY"], ["mine", "OPT_SIDE_MINE"]]},
@@ -126,8 +146,8 @@ const COUNT_OPTIONS := [[2, "2"], [3, "3"], [4, "4"], [5, "5"], [6, "6"], [7, "7
 ## "num" (number), "str" (text). All and Any are not here: their inputs depend on Count (args_of).
 const ARGS := {
 	"summon": [["tgt", "ARG_ZONE"], ["str", "ARG_NAME"], ["num", "ARG_POWER"], ["num", "ARG_HP"]],
-	# Summon unit (2026-12-03): the unit card's name first (like Capsule), then the zone.
-	"summonunit": [["str", "ARG_UNIT_CARD"], ["tgt", "ARG_ZONE"]],
+	# Summon unit (2026-12-04): the zone first (like Summon), then the unit card's name.
+	"summonunit": [["tgt", "ARG_ZONE"], ["str", "ARG_UNIT_CARD"]],
 	"magicdmg": [["tgt", "ARG_TARGET"], ["num", "ARG_DAMAGE"]],
 	"removedmg": [["tgt", "ARG_TARGET"], ["num", "ARG_AMOUNT"]],
 	"gainlife": [["tgt", "ARG_PLAYER"], ["num", "ARG_AMOUNT"]],
@@ -137,6 +157,7 @@ const ARGS := {
 	"and": [["any", "ARG_A"], ["any", "ARG_B"]],
 	"choose": [["any", "ARG_A"], ["any", "ARG_B"]],
 	"capsule": [["str", "ARG_CARD"]],
+	"statmod": [["tgt", "ARG_TARGET"], ["num", "ARG_AMOUNT"]],
 	"manual": [["type", "ARG_ALLOWED"]],
 	"auto": [["type", "ARG_ALLOWED"]],
 	"math2": [["num", "ARG_A"], ["num", "ARG_B"]],
@@ -146,11 +167,13 @@ const ARGS := {
 ## Input kinds that may be missing: the ability just fails when it runs.  (JS: OPTIONAL)
 const OPTIONAL := ["type", "tgt"]
 ## Node ids that give a target.  (JS: TGT)
-const TARGETS := ["manual", "auto", "tme", "topp", "copyt"]
+## This unit / Event subject (phase 2): bound in a spell cast by a unit's trigger.
+## All units (phase 4) gives a GROUP of units: only Stat mod takes it (CardCheck).
+const TARGETS := ["manual", "auto", "tme", "topp", "copyt", "thisunit", "subject", "allunits"]
 ## Node ids that give a value (number or text).  (JS: VAL)
 const VALUES := ["value", "string", "math2", "groupstat", "math1", "istype"]
 ## Everything that is not an ability.  (JS: EXPR)
-const EXPRESSIONS := ["value", "string", "math2", "groupstat", "math1", "istype", "manual", "auto", "tme", "topp", "copyt", "objtype"]
+const EXPRESSIONS := ["value", "string", "math2", "groupstat", "math1", "istype", "manual", "auto", "tme", "topp", "copyt", "thisunit", "subject", "allunits", "objtype"]
 
 
 ## The inputs of one node on a card. Value and String only take a target in their "stat" / "name" modes.  (JS: argsOf)
@@ -181,8 +204,8 @@ func fits(want: String, id: String) -> bool:
 	if not DEFS.has(id):
 		return false
 	match want:
-		"eff": return DEFS[id].c == "effect" or DEFS[id].c == "logic"
-		"any": return DEFS[id].c == "effect" or DEFS[id].c == "logic" or id in VALUES
+		"eff": return DEFS[id].c in ["effect", "logic", "passive"]
+		"any": return DEFS[id].c in ["effect", "logic", "passive"] or id in VALUES
 		"tgt": return id in TARGETS
 		"type": return id == "objtype"
 		"num": return id in VALUES or id == "capsule"
@@ -191,7 +214,7 @@ func fits(want: String, id: String) -> bool:
 
 ## Is this node run like an ability (execute) rather than read like a value (eval_expr)?
 func runs(id: String) -> bool:
-	return category(id) == "effect" or (category(id) == "logic" and id != "capsule")
+	return category(id) in ["effect", "passive"] or (category(id) == "logic" and id != "capsule")
 
 
 ## Category of a node id ("effect", "target" or "value"), or "" if the id is unknown.
@@ -321,5 +344,8 @@ func label(g: Dictionary) -> String:
 		"math2": return tr("LBL_MATH").format({"v": OPS.get(g.p.get("op"), "?")})
 		"groupstat": return tr("LBL_GROUPSTAT").format({"v": group_label(g.p)})
 		"math1": return tr("LBL_MATH").format({"v": op1_text(g.p.get("op"))})
+		"statmod": return tr("LBL_STATMOD").format({"stat": stat_name(g.p.get("stat"))})
+		"allunits": return tr("LBL_ALLUNITS").format({"group": _text(GROUP_KEYS, g.p.get("group")),
+				"self": tr("ALLUNITS_WITH_SELF" if g.p.get("self") == "include" else "ALLUNITS_OTHER")})
 		"all", "any": return tr("LBL_COUNTED").format({"node": name_of(g.id), "n": input_count(g)})
 	return name_of(g.id)
